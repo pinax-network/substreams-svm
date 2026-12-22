@@ -33,8 +33,14 @@ DEX package, implemented creation variants, source evidence and remaining gaps.
 Coverage currently includes 25 protocol families; it does **not** yet satisfy
 all advertised DEX protocols or every historical initialization layout.
 
-Pump.fun AMM V2/current V3 and Orca's three initialization variants retain their
-matched-event admission. Other covered protocols expose identity through shared
+Pump.fun AMM and Orca's three initialization variants require matched events.
+Pump AMM V2 and V3 each require a same-version self-CPI. The historical
+[60-byte cashback initializer](https://github.com/pinax-network/substreams-solana-idls/blob/21ee7a6a65774f0025c5088935f4a5a3c70f9535/docs/pump-amm-creation.md)
+requires the 352-byte V3 event. We compare the shared mode and all base
+arguments. Creator fee, edit permission and holder reward are absent in
+this initializer. The V3 event has no cashback flag.
+
+Other covered protocols expose identity through shared
 IDL initialization account decoders. Those records require the exact successful
 initialization invocation and every successful ancestor; their evidence is
 `Initialization`, and event-derived metadata is not invented. Order-book records

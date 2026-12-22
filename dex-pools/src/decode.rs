@@ -100,6 +100,15 @@ fn pump_pool(ix: &InstructionView<'_>, data: &[u8]) -> Option<Candidate> {
     use pump::{events::PumpFunAmmEvent, instructions::PumpFunAmmInstruction};
     let (init, event) = match (pump::instructions::unpack(ix.data()).ok()?, pump::events::unpack(data).ok()?) {
         (PumpFunAmmInstruction::CreatePoolV2(init), PumpFunAmmEvent::CreatePoolEventV2(event)) => (init, event),
+        (PumpFunAmmInstruction::CreatePoolCashback(init), PumpFunAmmEvent::CreatePoolEventV3(event)) => {
+            // Historical create_pool supplies only the mode in common with the
+            // current event suffix. The event has no cashback field, and the
+            // instruction has no creator fee, edit permission, or holder reward.
+            if init.is_mayhem_mode != event.is_mayhem_mode {
+                return None;
+            }
+            (init.base, event.base)
+        }
         (PumpFunAmmInstruction::CreatePoolV3(init), PumpFunAmmEvent::CreatePoolEventV3(event)) => {
             if init.is_mayhem_mode != event.is_mayhem_mode
                 || init.creator_fee_bps.0 != event.creator_fee_bps

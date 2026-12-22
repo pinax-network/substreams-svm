@@ -115,6 +115,48 @@ fn captured_current_pump_creation_supports_token_2022_and_non_sol_quote() {
 }
 
 #[test]
+fn captured_cashback_initializer_pairs_with_current_event() {
+    let block = fixture(
+        include_bytes!("../fixtures/pump-cashback-483840623-selected.pb.gz"),
+        "9cf4b420724e2a3f4646648b272990ee5a1ff7d3ba553d33bc69bc54e5b56937",
+        483840623,
+        "5NmuL7PWbYugVhHGRUuQQ8CVZZvVxvNafpMjwH7GKxhJHijXsdtSzttB77k7e5Hv5M4begMhxhyaQjwdmonADiPq",
+    );
+    let pool = only_pool(
+        &block,
+        Protocol::PumpfunAmm,
+        "4So2y7fwucEAyZAV8Pn295bPhAaMXVV88XnTkPUsRLnZ",
+        InstructionPosition {
+            instruction_index: 5,
+            inner_instruction_index: None,
+        },
+    );
+    assert_eq!(
+        pool.creation.evidence,
+        EvidencePosition::Instruction(InstructionPosition {
+            instruction_index: 5,
+            inner_instruction_index: Some(21)
+        })
+    );
+    token(
+        &pool,
+        0,
+        "So11111111111111111111111111111111111111112",
+        "CPSSKPkJoJsQ1LsL8vQYLGWQ1fWmhzudxkz8ZTcwHqP",
+        9,
+        "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    );
+    token(
+        &pool,
+        1,
+        "4bWqhZ3uZpr5XVHAj4UQEBUbPtM9icHuvxm8Fkt4B2ES",
+        "vFpBdqM1SMop4aLaMQbMvrnZ31in3EPgawzYgKAdZV6",
+        6,
+        "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    );
+}
+
+#[test]
 fn captured_orca_v2_creation_has_exact_accounts_and_log_provenance() {
     let block = fixture(
         include_bytes!("../fixtures/orca-v2-461667419-selected.pb.gz"),
