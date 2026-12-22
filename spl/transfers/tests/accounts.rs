@@ -312,3 +312,25 @@ fn temporary_usdc_account_in_complete_mainnet_fixture() {
     assert_eq!(b58(temporary.owner), "A1mKZnLTGg42X8QhZkHEpicZtg7dknGKWn8MkN5UHL3s");
     assert!(matches!(temporary.basis, AccountBasis::Initialization { close: Some(_), .. }));
 }
+
+#[test]
+fn changing_close_authority_never_changes_owner() {
+    let set = [&[6, 3, 1][..], &[7u8; 32]].concat();
+    let change_owner = [&[6, 2, 1][..], &[7u8; 32]].concat();
+    for program in [&TOKEN_PROGRAM_ID, &TOKEN_2022_PROGRAM_ID] {
+        for data in [&set[..], &[6, 3, 0]] {
+            let tx = block(program, vec![INIT, token(data, &[2, 5]), CHECKED, CLOSE]);
+            assert_eq!(resolved(&tx)[0].source.unwrap().owner, OWNER);
+            for outcome in [None, Some(false)] {
+                let result = project_with_accounts(&tx, Coverage::ALL, |_, pos| if pos == outer(1) { outcome } else { Some(true) }).unwrap();
+                assert_eq!(result.operations[0].source, None);
+            }
+        }
+        for data in [&set[..34], &[6, 3, 0, 0], &[6, 3, 2], &change_owner, &[6, 2, 0]] {
+            let tx = block(program, vec![INIT, token(data, &[2, 5]), CHECKED]);
+            assert_eq!(resolved(&tx)[0].source, None);
+        }
+        let short = block(program, vec![INIT, token(&set, &[2]), CHECKED]);
+        assert_eq!(resolved(&short)[0].source, None);
+    }
+}

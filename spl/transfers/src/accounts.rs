@@ -153,9 +153,14 @@ impl Account {
 
     fn boundary(&mut self, keys: Keys, ix: &Instruction, program: TokenProgram, position: Position) -> Option<()> {
         let key = |i: usize| -> Option<Pubkey> { keys.get(*ix.accounts.get(i)? as usize)?.try_into().ok() };
-        // Do not use SetAuthority as evidence of an owner. Withhold the
-        // account rather than carrying an old snapshot through an authority change.
+        // SPL and Token-2022 SetAuthority(6) with AuthorityType::CloseAccount(3)
+        // changes only the close authority. Require the canonical option payload.
+        // The new close authority is never evidence of the account owner.
         let owner = match ix.data {
+            [6, 3, 0] if ix.accounts.len() >= 2 => return merge(&mut self.active()?.program, program),
+            [6, 3, 1, authority @ ..] if ix.accounts.len() >= 2 && authority.len() == 32 => {
+                return merge(&mut self.active()?.program, program);
+            }
             [1] if ix.accounts.len() >= 4 => key(2)?,
             [16, owner @ ..] if ix.accounts.len() >= 3 => owner.try_into().ok()?,
             [18, owner @ ..] if ix.accounts.len() >= 2 => owner.try_into().ok()?,

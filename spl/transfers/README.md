@@ -111,8 +111,13 @@ let result = project_with_accounts(&view, Coverage::ALL, |index, position| {
   token programs. Lifecycle checks include inner calls even when coverage
   selects outer transfers only.
 - A missing or inconsistent identity stays empty. An unproven or malformed
-  lifecycle, conflicting balances or any `SetAuthority` withholds the
-  affected account for the whole transaction. No account history crosses
+  lifecycle, conflicting balances or an owner change withholds the
+  affected account for the whole transaction. The only admitted
+  `SetAuthority` variant sets or clears the close authority. It requires
+  a successful invocation and a complete payload. It never supplies an owner.
+  See [SPL Token](https://docs.rs/spl-token-interface/latest/src/spl_token_interface/instruction.rs.html#878)
+  and [Token-2022](https://docs.rs/spl-token-2022-interface/latest/src/spl_token_2022_interface/instruction.rs.html#1286).
+  No account history crosses
   transactions. A token account owner may be a program address. Neither the
   signing authority nor the fee payer substitutes for the owner.
 - On unchecked transfers, read `row.source` and `row.destination` for
