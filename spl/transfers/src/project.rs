@@ -1,6 +1,6 @@
 use crate::decode::{decode, OperationKind, TokenProgram};
 use crate::error::{Position, ProjectError, TransactionError};
-use crate::model::{Block, InnerInstructions, Instruction, Meta, TokenBalance, Transaction};
+use crate::model::{Block, InnerInstructions, Instruction, Message, Meta, TokenBalance, Transaction};
 use crate::validate::{decode_key, validate, Keys};
 use std::fmt;
 
@@ -148,10 +148,10 @@ pub struct Operation {
     pub authority: Pubkey,
     /// Accounts after the authority (multisig signers, Token-2022 hook accounts).
     pub extra_accounts: Vec<Pubkey>,
-    /// Owner wallet of `source` recorded in the transaction's token balances
-    /// (pre-transaction entry, else post-transaction entry); `None` when unrecorded.
+    /// Token account owner. [`project`] uses pre-transaction balances, then post.
+    /// [`crate::project_with_accounts`] requires identity at this instruction.
     pub source_owner: Option<Pubkey>,
-    /// Owner wallet of `destination`, resolved like `source_owner`.
+    /// Token account owner of `destination`, resolved like `source_owner`.
     pub destination_owner: Option<Pubkey>,
 }
 
@@ -209,34 +209,40 @@ fn project_transaction(transaction: &Transaction, transaction_index: u32, covera
         coverage,
     };
 
+    for (instruction, position) in ordered_instructions(message, meta) {
+        projector.visit(instruction, position, out)?;
+    }
+    Ok(())
+}
+
+// Both projections use original message positions, even if the recorded
+// inner instruction groups appear out of order.
+pub(super) fn ordered_instructions<'t, 'a>(message: &'t Message<'a>, meta: &'t Meta<'a>) -> impl Iterator<Item = (&'t Instruction<'a>, Position)> {
     let mut inner_by_outer: Vec<Option<&InnerInstructions>> = vec![None; message.instructions.len()];
     for inner in &meta.inner_instructions {
         if let Some(slot) = inner_by_outer.get_mut(inner.index as usize) {
             *slot = Some(inner);
         }
     }
-    for (index, instruction) in message.instructions.iter().enumerate() {
-        let instruction_index = index as u32;
-        projector.visit(
-            instruction,
-            Position {
-                instruction_index,
-                inner_instruction_index: None,
-            },
-            out,
-        )?;
-        for (inner_index, inner) in inner_by_outer[index].iter().flat_map(|inner| inner.instructions.iter().enumerate()) {
-            projector.visit(
-                inner,
-                Position {
-                    instruction_index,
-                    inner_instruction_index: Some(inner_index as u32),
-                },
-                out,
-            )?;
-        }
-    }
-    Ok(())
+    message.instructions.iter().enumerate().flat_map(move |(index, outer)| {
+        let position = Position {
+            instruction_index: index as u32,
+            inner_instruction_index: None,
+        };
+        let inner = inner_by_outer[index]
+            .into_iter()
+            .flat_map(|group| group.instructions.iter().enumerate())
+            .map(move |(i, instruction)| {
+                (
+                    instruction,
+                    Position {
+                        inner_instruction_index: Some(i as u32),
+                        ..position
+                    },
+                )
+            });
+        std::iter::once((outer, position)).chain(inner)
+    })
 }
 
 struct TransactionProjector<'t, 'a> {

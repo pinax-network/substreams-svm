@@ -105,9 +105,10 @@ the host process. Native logging uses the standard `log` facade. The default
 `map_events` remains callable in both feature modes with the same error type and
 output. `common` uses the same default feature for its database, `Clock` and scalar
 helpers; its pure Solana helpers remain available without it. The SDK-free IDL
-dependency is pinned to merged substreams-solana-idls `main`, which includes
-[#148](https://github.com/pinax-network/substreams-solana-idls/pull/148) and
-[#147](https://github.com/pinax-network/substreams-solana-idls/pull/147).
+dependency is pinned in the workspace and isolated pool consumer. Add shared
+instruction, account and event bindings in
+[substreams-solana-idls](https://github.com/pinax-network/substreams-solana-idls)
+first, then update both pins and lockfiles together.
 
 `project(&substreams_solana::pb::sf::solana::r#type::v1::Block)` is callable from
 native Rust and returns a validated `Projection`. It borrows the existing decoded
@@ -160,6 +161,22 @@ original index in the unfiltered block. Every row adds:
   - Meteora DLMM instruction rows: the swap that made the event self-CPI (the
     parent of `invocation`), when its pool, user and token accounts match the
     event's intrinsic pool/user.
+  - Pump.fun and Pump AMM instruction rows use the immediate parent of the
+    event self-CPI. That trade must agree with the event program, authority,
+    user, direction, positive amounts and instruction limits. For a buy or
+    sell the event's base amount must equal the specified token amount. For
+    an exact-input buy the quote amount must be within the budget and the
+    base amount must meet the minimum. Pump.fun additionally checks the
+    event mint against the parent and takes the bonding curve from that
+    parent. Pump AMM additionally requires the full account prefix through
+    the fee recipient token account and matches the pool, both user token
+    accounts and both fee recipient accounts. The parent supplies distinct
+    base and quote mints. The reconstructed row must match the legacy row
+    exactly, including its event stack height.
+    The Pump AMM quote field retains the event's `quote_amount_in` or
+    `quote_amount_out`. A user's transfer can differ because of fees.
+    Pump.fun uses the legacy SOL identifier. Check pool creation evidence
+    to distinguish native SOL from a token quote before counting volume.
   - Orca Whirlpool, Raydium AMM v4, CLMM (swaps and router hops), CPMM and
     Meteora AMM log rows: `invocation` itself, when the adapter's own row
     builder, given that instruction and the row's evidence line, reproduces the

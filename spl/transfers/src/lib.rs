@@ -22,12 +22,14 @@
 //! [`decode`] is the instruction decoder shared with `spl-token-common`, so the
 //! `spl_token` Substreams package and the projection agree on account roles.
 
+mod accounts;
 pub mod decode;
 mod error;
 pub mod model;
 mod project;
 mod validate;
 
+pub use accounts::{project_with_accounts, AccountBasis, AccountIdentity, AccountOperation, AccountProjection};
 pub use decode::{decode, DecodeError, Decoded, OperationKind, TokenProgram, TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID};
 pub use error::{Position, ProjectError, TransactionError, UnsupportedMessage};
 pub use project::{project, Clock, Coverage, CoverageError, Operation, Projection, Pubkey, Signature, SPEC_REVISION};

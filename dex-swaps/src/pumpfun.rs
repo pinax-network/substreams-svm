@@ -25,13 +25,15 @@ pub(crate) fn handle_instruction(pending_trade: &mut Option<PendingTrade>, instr
     // decoder rejects every current event. The minimal helper reads the
     // stable leading layout at fixed offsets and ignores trailing fields.
     let event = pumpfun::events::unpack_trade_event_minimal(instruction.data()).ok()??;
-    let trade = pending_trade.take()?;
+    Some(trade_row(pending_trade.take()?, event, instruction.stack_height()))
+}
 
+fn trade_row(trade: PendingTrade, event: pumpfun::events::TradeEventMinimal, stack_height: u32) -> pb::Swap {
     let mint = event.mint.to_vec();
-    Some(pb::Swap {
+    pb::Swap {
         protocol: pb::Protocol::Pumpfun.into(),
         program_id: pumpfun::PROGRAM_ID.to_vec(),
-        stack_height: instruction.stack_height(),
+        stack_height,
         amm: pumpfun::PROGRAM_ID.to_vec(),
         amm_pool: trade.bonding_curve,
         user: event.user.to_vec(),
@@ -39,7 +41,47 @@ pub(crate) fn handle_instruction(pending_trade: &mut Option<PendingTrade>, instr
         input_amount: if event.is_buy { event.sol_amount } else { event.token_amount },
         output_mint: if event.is_buy { mint } else { SOL_MINT.to_vec() },
         output_amount: if event.is_buy { event.token_amount } else { event.sol_amount },
-    })
+    }
+}
+
+/// A successful event CPI can still be paired with a stale pending trade. Use
+/// only its proven immediate parent and the event itself to reconstruct the row.
+pub(crate) fn matches_context(parent: &InstructionView, event_ix: &InstructionView, row: &pb::Swap) -> bool {
+    use pumpfun::instructions::PumpFunInstruction;
+    if parent.program_id().0 != &pumpfun::PROGRAM_ID || event_ix.program_id().0 != &pumpfun::PROGRAM_ID {
+        return false;
+    }
+    let Ok(Some(event)) = pumpfun::events::unpack_trade_event_minimal(event_ix.data()) else {
+        return false;
+    };
+    if event.token_amount == 0 || event.sol_amount == 0 || event.mint == SOL_MINT {
+        return false;
+    }
+    let buy = match pumpfun::instructions::unpack(parent.data()) {
+        Ok(PumpFunInstruction::Buy(args)) if event.token_amount == args.amount && event.sol_amount <= args.max_sol_cost => true,
+        Ok(PumpFunInstruction::BuyExactSolIn(args)) if event.sol_amount <= args.spendable_sol_in && event.token_amount >= args.min_tokens_out => true,
+        Ok(PumpFunInstruction::Sell(args)) if event.token_amount == args.amount && event.sol_amount >= args.min_sol_output => false,
+        _ => return false,
+    };
+    let (curve, mint, user, authority, program) = if buy {
+        let Ok(a) = pumpfun::accounts::get_buy_accounts(parent) else { return false };
+        (a.bonding_curve, a.mint, a.user, a.event_authority, a.program)
+    } else {
+        let Ok(a) = pumpfun::accounts::get_sell_accounts(parent) else { return false };
+        (a.bonding_curve, a.mint, a.user, a.event_authority, a.program)
+    };
+    if buy != event.is_buy
+        || mint.to_bytes() != event.mint
+        || user.to_bytes() != event.user
+        || program.to_bytes() != pumpfun::PROGRAM_ID
+        || !matches!(event_ix.accounts().as_slice(), [key] if key.0.as_slice() == authority.to_bytes())
+    {
+        return false;
+    }
+    let trade = PendingTrade {
+        bonding_curve: curve.to_bytes().to_vec(),
+    };
+    trade_row(trade, event, event_ix.stack_height()) == *row
 }
 
 pub(crate) fn extract_pool(instruction: &InstructionView) -> Option<Vec<u8>> {

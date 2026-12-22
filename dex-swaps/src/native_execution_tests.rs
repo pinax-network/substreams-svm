@@ -8,7 +8,7 @@ use solana_program::pubkey::Pubkey;
 use std::io::Read;
 use substreams_solana::base58;
 use substreams_solana::pb::sf::solana::r#type::v1 as source;
-use substreams_solana_idls::{jupiter, meteora, okx, orca, pumpfun::bonding_curve as pumpfun, raydium};
+use substreams_solana_idls::{jupiter, meteora, okx, orca, pumpfun::bonding_curve as pumpfun, pumpswap, raydium};
 
 const PAYER: [u8; 32] = [0xfe; 32];
 const TOKEN_PROGRAM: [u8; 32] = [0x77; 32];
@@ -218,21 +218,160 @@ fn orca_two_hop(user: u8, pool_one: u8, pool_two: u8) -> Call {
     Call::new(orca::whirlpool::PROGRAM_ID, accounts, data)
 }
 
-/// Pump.fun buy with its trade event self-CPI: an instruction-evidence row.
-fn pumpfun_buy(user: u8) -> Call {
-    let accounts: Vec<[u8; 32]> = (0x30..0x3c).map(key).collect();
-    let mut buy = vec![102, 6, 61, 18, 1, 218, 235, 234];
-    buy.extend_from_slice(&1_000u64.to_le_bytes());
-    buy.extend_from_slice(&10_000u64.to_le_bytes());
-    buy.push(1);
+/// Pump fixtures keep the trade's event self-CPI separate from the parent.
+/// Both venues emit 1,000 base and 300 quote units in these examples.
+#[derive(Clone, Copy)]
+enum PumpSide {
+    Buy,
+    ExactIn,
+    Sell,
+}
+
+fn pump_trade(amm: bool, side: PumpSide, user: u8) -> Call {
+    use pumpswap::instructions::{BUY, BUY_EXACT_QUOTE_IN, SELL};
+    let (disc, first, second) = match side {
+        PumpSide::Buy => (BUY, 1_000u64, 350u64),
+        PumpSide::ExactIn => (if amm { BUY_EXACT_QUOTE_IN } else { pumpfun::instructions::BUY_EXACT_SOL_IN }, 350, 995),
+        PumpSide::Sell => (SELL, 1_000, 250),
+    };
+    let mut data = disc.to_vec();
+    data.extend_from_slice(&first.to_le_bytes());
+    data.extend_from_slice(&second.to_le_bytes());
+    let buy = !matches!(side, PumpSide::Sell);
+    if buy {
+        data.push(1);
+    }
     let mut event = vec![0xe4, 0x45, 0xa5, 0x2e, 0x51, 0xcb, 0x9a, 0x1d];
-    event.extend_from_slice(&pumpfun::events::TRADE);
-    event.extend_from_slice(&key(0x32));
-    event.extend_from_slice(&1_000u64.to_le_bytes());
-    event.extend_from_slice(&10_000u64.to_le_bytes());
-    event.push(1);
-    event.extend_from_slice(&key(user));
-    Call::new(pumpfun::PROGRAM_ID, accounts, buy).child(Call::new(pumpfun::PROGRAM_ID, vec![key(0x3c)], event))
+    let (program, accounts, authority) = if amm {
+        let mut accounts: Vec<_> = (0x30..0x41).map(key).collect();
+        accounts[1] = key(user);
+        accounts[16] = pumpswap::PROGRAM_ID;
+        event.extend_from_slice(if buy { &pumpswap::events::BUY_EVENT } else { &pumpswap::events::SELL_EVENT });
+        for amount in [0u64, 1_000, second, 0, 0, 0, 0, 300, 0, 0, 0, 0, 300, 300] {
+            event.extend_from_slice(&amount.to_le_bytes());
+        }
+        for index in [0, 1, 5, 6, 9, 10] {
+            event.extend_from_slice(&accounts[index]);
+        }
+        (pumpswap::PROGRAM_ID, accounts, 15)
+    } else {
+        let mut accounts: Vec<_> = (0x30..0x3c).map(key).collect();
+        accounts[6] = key(user);
+        accounts[11] = pumpfun::PROGRAM_ID;
+        event.extend_from_slice(&pumpfun::events::TRADE);
+        event.extend_from_slice(&accounts[2]);
+        event.extend_from_slice(&300u64.to_le_bytes());
+        event.extend_from_slice(&1_000u64.to_le_bytes());
+        event.push(u8::from(buy));
+        event.extend_from_slice(&key(user));
+        (pumpfun::PROGRAM_ID, accounts, 10)
+    };
+    let child = Call::new(program, vec![accounts[authority]], event);
+    Call::new(program, accounts, data).child(child)
+}
+
+#[test]
+fn pump_event_self_cpis_verify_only_their_immediate_trade() {
+    for amm in [false, true] {
+        for side in [PumpSide::Buy, PumpSide::ExactIn, PumpSide::Sell] {
+            let call = pump_trade(amm, side, 0x11);
+            let route = Call::new(jupiter::v6::PROGRAM_ID, vec![], vec![]).child(call);
+            let rows = project_rows(&block_with(vec![route]));
+            assert_eq!(rows.len(), 1);
+            let row = &rows[0];
+            assert_eq!(row.invocation, Some(at(0, Some(1))));
+            assert_eq!(row.verified_context, Some(at(0, Some(0))));
+            assert_eq!(row.aggregator_route, Some(at(0, None)));
+            let amounts = if matches!(side, PumpSide::Sell) { (1_000, 300) } else { (300, 1_000) };
+            assert_eq!((row.swap.input_amount, row.swap.output_amount), amounts);
+        }
+    }
+}
+
+fn assert_unverified_pump(call: Call) {
+    let rows = project_rows(&block_with(vec![call]));
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].invocation_outcome, InvocationOutcome::Succeeded);
+    assert_eq!(rows[0].verified_context, None);
+}
+
+#[test]
+fn pump_context_requires_consistent_event_accounts_and_direction() {
+    for amm in [false, true] {
+        let buy = || pump_trade(amm, PumpSide::Buy, 0x11);
+        let indices = if amm { &[0, 1, 5, 6, 9, 10, 15, 16][..] } else { &[2, 6, 10, 11][..] };
+        for &index in indices {
+            let mut stale = buy();
+            stale.accounts[index] = key(0x77);
+            assert_unverified_pump(stale);
+        }
+        let mut wrong_direction = buy();
+        wrong_direction.children = pump_trade(amm, PumpSide::Sell, 0x11).children;
+        assert_unverified_pump(wrong_direction);
+        let mut bad_authority = buy();
+        bad_authority.children[0].accounts.clear();
+        assert_unverified_pump(bad_authority);
+    }
+    let mut short = pump_trade(true, PumpSide::Buy, 0x11);
+    // Legacy extraction accepts the short payload through user.
+    short.children[0].data.pop();
+    assert_unverified_pump(short);
+}
+
+#[test]
+fn pump_context_requires_amounts_to_satisfy_the_parent_instruction() {
+    for amm in [false, true] {
+        for (side, first, second) in [
+            (PumpSide::Buy, 999u64, 350u64),
+            (PumpSide::Buy, 1_000, 299),
+            (PumpSide::ExactIn, 299, 995),
+            (PumpSide::ExactIn, 350, 1_001),
+            (PumpSide::Sell, 999, 250),
+            (PumpSide::Sell, 1_000, 301),
+        ] {
+            let mut trade = pump_trade(amm, side, 0x11);
+            trade.data[8..16].copy_from_slice(&first.to_le_bytes());
+            trade.data[16..24].copy_from_slice(&second.to_le_bytes());
+            assert_unverified_pump(trade);
+        }
+    }
+}
+
+#[test]
+fn pump_parent_must_rebuild_the_legacy_pool_and_mint_fields() {
+    // A nested caught failure overwrites the pending slot before the outer
+    // trade emits its own valid self-CPI. Its intrinsic fields still match
+    // the real parent, but the adapter took the curve or mints from the failed call.
+    for (amm, index) in [(false, 3), (true, 3), (true, 4)] {
+        let mut parent = pump_trade(amm, PumpSide::Buy, 0x11);
+        let mut failed = pump_trade(amm, PumpSide::Buy, 0x11);
+        failed.children.clear();
+        failed.failure = Some("caught");
+        failed.accounts[index] = key(0x77);
+        parent.children.insert(0, failed);
+        assert_unverified_pump(parent);
+    }
+}
+
+#[test]
+fn pump_stale_pending_trade_and_caught_failures_never_verify() {
+    for amm in [false, true] {
+        let mut stale = pump_trade(amm, PumpSide::Buy, 0x11);
+        let event = stale.children.pop().unwrap();
+        let sibling = Call::new(stale.program, vec![], vec![]).child(event);
+        stale.failure = Some("caught");
+        // The pending slot survives the failed trade, but the succeeding event
+        // belongs to a sibling's undecodable call rather than that trade.
+        assert_unverified_pump(Call::new(OTHER_PROGRAM, vec![], vec![]).child(stale).child(sibling));
+
+        let trade = pump_trade(amm, PumpSide::Buy, 0x11);
+        let mut ancestor = Call::new(OTHER_PROGRAM, vec![], vec![]).child(trade);
+        ancestor.failure = Some("caught");
+        let rows = project_rows(&block_with(vec![Call::new(jupiter::v6::PROGRAM_ID, vec![], vec![]).child(ancestor)]));
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].invocation_outcome, InvocationOutcome::Failed);
+        assert_eq!(rows[0].verified_context, None);
+    }
 }
 
 /// Jupiter v6 route whose swap event self-CPI summarizes `venue`'s leg.
@@ -267,7 +406,7 @@ fn ordinals(rows: &[ProjectedSwap]) -> Vec<Option<u32>> {
 fn log_rows_attribute_to_their_emitter_and_interleave_with_instruction_rows() {
     // Orca's event line follows its own token CPI, inside a Jupiter route.
     let venue = orca_swap(0x10, 0x50, true).after(traded(0x50, true, 100, 90));
-    let block = block_with(vec![jupiter_route(venue), pumpfun_buy(0x11)]);
+    let block = block_with(vec![jupiter_route(venue), pump_trade(false, PumpSide::Buy, 0x11)]);
     let rows = project_rows(&block);
     // Legacy adapter order: instruction rows, then log rows.
     let protocols: Vec<_> = rows.iter().map(|row| row.swap.protocol.as_known().unwrap()).collect();
@@ -437,7 +576,7 @@ fn truncated_ambiguous_or_misaligned_traces_leave_every_row_unattributed() {
     let base = || {
         block_with(vec![
             jupiter_route(orca_swap(0x10, 0x50, true).after(traded(0x50, true, 100, 90))),
-            pumpfun_buy(0x11),
+            pump_trade(false, PumpSide::Buy, 0x11),
         ])
     };
     fn logs(block: &mut source::Block) -> &mut Vec<String> {

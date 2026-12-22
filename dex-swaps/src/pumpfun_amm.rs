@@ -26,8 +26,10 @@ pub(crate) fn handle_instruction(pending_trade: &mut Option<PendingTrade>, instr
     // to BuyEvent/SellEvent multiple times since launch and we don't want each
     // sink chasing the IDL).
     let event = pumpswap::events::unpack_trade_event_minimal(instruction.data()).ok()??;
-    let trade = pending_trade.take()?;
+    Some(trade_row(pending_trade.take()?, event, instruction.stack_height()))
+}
 
+fn trade_row(trade: PendingTrade, event: pumpswap::events::TradeEventMinimal, stack_height: u32) -> pb::Swap {
     let is_buy = matches!(event.direction, TradeDirection::Buy);
     let (input_amount, output_amount) = if is_buy {
         (event.quote_amount, event.base_amount)
@@ -35,10 +37,10 @@ pub(crate) fn handle_instruction(pending_trade: &mut Option<PendingTrade>, instr
         (event.base_amount, event.quote_amount)
     };
 
-    Some(pb::Swap {
+    pb::Swap {
         protocol: pb::Protocol::PumpfunAmm.into(),
         program_id: pumpswap::PROGRAM_ID.to_vec(),
-        stack_height: instruction.stack_height(),
+        stack_height,
         amm: pumpswap::PROGRAM_ID.to_vec(),
         amm_pool: trade.pool,
         user: event.user.to_vec(),
@@ -46,7 +48,63 @@ pub(crate) fn handle_instruction(pending_trade: &mut Option<PendingTrade>, instr
         input_amount,
         output_mint: if is_buy { trade.base_mint } else { trade.quote_mint },
         output_amount,
-    })
+    }
+}
+
+/// Only the exact event self-CPI under the proven trade is eligible. The
+/// minimal event used for legacy rows lacks the pool and user token accounts.
+pub(crate) fn matches_context(parent: &InstructionView, event_ix: &InstructionView, row: &pb::Swap) -> bool {
+    use pumpswap::instructions::PumpSwapInstruction;
+    if parent.program_id().0 != &pumpswap::PROGRAM_ID || event_ix.program_id().0 != &pumpswap::PROGRAM_ID {
+        return false;
+    }
+    let Ok(Some(event)) = pumpswap::events::unpack_trade_event_context(event_ix.data()) else {
+        return false;
+    };
+    let trade = event.trade;
+    if trade.base_amount == 0 || trade.quote_amount == 0 {
+        return false;
+    }
+    let direction = match pumpswap::instructions::unpack(parent.data()) {
+        Ok(PumpSwapInstruction::Buy(args)) if trade.base_amount == args.base_amount_out && trade.quote_amount <= args.max_quote_amount_in => {
+            TradeDirection::Buy
+        }
+        Ok(PumpSwapInstruction::BuyExactQuoteIn(args)) if trade.quote_amount <= args.spendable_quote_in && trade.base_amount >= args.min_base_amount_out => {
+            TradeDirection::Buy
+        }
+        Ok(PumpSwapInstruction::Sell(args)) if trade.base_amount == args.base_amount_in && trade.quote_amount >= args.min_quote_amount_out => {
+            TradeDirection::Sell
+        }
+        _ => return false,
+    };
+    let Ok(accounts) = TradeAccounts::try_from(parent) else { return false };
+    let Ok(emission) = pumpswap::accounts::get_trade_event_accounts(parent) else {
+        return false;
+    };
+    if trade.direction != direction
+        || accounts.pool != event.pool
+        || accounts.user.to_bytes() != trade.user
+        || accounts.base_mint == accounts.quote_mint
+        || accounts.user_base_token_account != event.user_base_token_account
+        || accounts.user_quote_token_account != event.user_quote_token_account
+        || accounts.protocol_fee_recipient != event.protocol_fee_recipient
+        || accounts.protocol_fee_recipient_token_account != event.protocol_fee_recipient_token_account
+        || emission.program.to_bytes() != pumpswap::PROGRAM_ID
+        || !matches!(event_ix.accounts().as_slice(), [key] if key.0.as_slice() == emission.event_authority.to_bytes())
+    {
+        return false;
+    }
+    trade_row(accounts.into(), trade, event_ix.stack_height()) == *row
+}
+
+impl From<TradeAccounts> for PendingTrade {
+    fn from(accounts: TradeAccounts) -> Self {
+        Self {
+            pool: accounts.pool.to_bytes().to_vec(),
+            base_mint: accounts.base_mint.to_bytes().to_vec(),
+            quote_mint: accounts.quote_mint.to_bytes().to_vec(),
+        }
+    }
 }
 
 pub(crate) fn extract_pool(instruction: &InstructionView) -> Option<Vec<u8>> {
@@ -84,12 +142,7 @@ fn decode_trade_instruction(instruction: &InstructionView) -> Option<PendingTrad
             // (`base_mint` = accounts[4], should have been [3]) which let the
             // user's *base token account* leak into the `mint` slot, producing
             // ~165 spurious `(mint0, mint1)` pairs per pool downstream.
-            let accounts = TradeAccounts::try_from(instruction).ok()?;
-            Some(PendingTrade {
-                pool: accounts.pool.to_bytes().to_vec(),
-                base_mint: accounts.base_mint.to_bytes().to_vec(),
-                quote_mint: accounts.quote_mint.to_bytes().to_vec(),
-            })
+            TradeAccounts::try_from(instruction).ok().map(Into::into)
         }
         _ => None,
     }

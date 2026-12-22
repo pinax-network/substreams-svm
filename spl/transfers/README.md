@@ -46,15 +46,16 @@ instruction followed by its inner instructions.
 
 ## Coverage
 
-Only executed instructions of successful transactions are projected. Coverage is
-declared per projection and recorded on the clock:
+The projector only considers transactions that succeeded. An inner instruction
+can still fail inside a successful transaction. Use the opt-in projection below
+to distinguish confirmed invocations. Each clock records the requested coverage.
 
 | `Coverage` | Adds |
 |---|---|
 | `TRANSFER_CHECKED` (default, empty params) | Classic Token program `TransferChecked` in top-level instructions |
 | `token_2022` | Token-2022. Amounts are the requested ones; withheld transfer fees are not deducted |
 | `inner_instructions` | Inner (CPI) instructions |
-| `unchecked_transfers` | Unchecked `Transfer`; its mint and decimals stay unknown (no account-to-mint resolver, see #128) |
+| `unchecked_transfers` | Unchecked `Transfer`. The instruction omits the mint and decimals |
 | `mint_burn` | `MintTo`, `MintToChecked`, `Burn`, `BurnChecked` |
 | `ALL` (`all`) | Every class above |
 
@@ -62,6 +63,65 @@ The first scope is narrow. In mainnet slots 350000001–350000040, top-level
 classic `TransferChecked` produced 0–13 operations per block against 343–809
 under `ALL`; most transfers happen inside CPIs. Native SOL transfers are out of
 scope.
+
+## Optional account resolution
+
+`project_with_accounts` keeps each operation and its original position. It
+adds invocation status and optional source and destination identities, each
+with an owner, mint and evidence. This is a native API only. The original
+`project` and Substreams wire records keep their existing behavior.
+
+The caller must provide exact invocation evidence from the **same complete
+block**. Transaction success alone cannot prove every inner call committed.
+For a Buffa block, use [`common::invocation::prove`](../../common/src/invocation.rs)
+from the same revision, with `common` default features disabled for native use.
+Cache the trace per transaction because the resolver checks account lifetimes
+before looking up the operation positions.
+
+```rust
+use common::invocation::{prove, InstructionPosition, InvocationOutcome};
+use spl_transfers::{project_with_accounts, Coverage};
+
+let view = view_block(&block)?;
+let mut traces = std::collections::HashMap::new();
+let result = project_with_accounts(&view, Coverage::ALL, |index, position| {
+    let trace = traces.entry(index)
+        .or_insert_with(|| prove(&block.transactions[index as usize]))
+        .as_ref()?;
+    let key = InstructionPosition {
+        instruction_index: position.instruction_index,
+        inner_instruction_index: position.inner_instruction_index,
+    };
+    match trace.evidence.get(&key)?.outcome {
+        InvocationOutcome::Succeeded => Some(true),
+        InvocationOutcome::Failed => Some(false),
+        InvocationOutcome::Unknown => None,
+    }
+})?;
+```
+
+- Count executed transfers only when `row.succeeded == Some(true)`. Evidence
+  must cover every ancestor. Failed or unknown calls retain their candidate
+  positions with both identities and both operation owner fields empty.
+- `AccountBasis::Snapshot` uses compatible pre/post token balances within
+  one lifetime. `AccountBasis::Initialization` identifies the successful
+  `InitializeAccount`, `InitializeAccount2` or `InitializeAccount3` and the
+  later `CloseAccount` position if present. This covers temporary accounts,
+  including wrapped SOL, and repeated close/reopen cycles for both SPL
+  token programs. Lifecycle checks include inner calls even when coverage
+  selects outer transfers only.
+- A missing or inconsistent identity stays empty. An unproven or malformed
+  lifecycle, conflicting balances or an owner change withholds the
+  affected account for the whole transaction. The only admitted
+  `SetAuthority` variant sets or clears the close authority. It requires
+  a successful invocation and a complete payload. It never supplies an owner.
+  See [SPL Token](https://docs.rs/spl-token-interface/latest/src/spl_token_interface/instruction.rs.html#878)
+  and [Token-2022](https://docs.rs/spl-token-2022-interface/latest/src/spl_token_2022_interface/instruction.rs.html#1286).
+  No account history crosses
+  transactions. A token account owner may be a program address. Neither the
+  signing authority nor the fee payer substitutes for the owner.
+- On unchecked transfers, read `row.source` and `row.destination` for
+  observed mints. The original `row.operation.mint` and decimals stay empty.
 
 ## Validation
 

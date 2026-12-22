@@ -1996,7 +1996,7 @@ dependencies = [
 [[package]]
 name = "substreams-solana-idls"
 version = "2.0.0"
-source = "git+https://github.com/pinax-network/substreams-solana-idls?rev=665035860128e892504c37e2bfa7b7b96063cd42#665035860128e892504c37e2bfa7b7b96063cd42"
+source = "git+https://github.com/pinax-network/substreams-solana-idls?rev=42a5adbee3427d4b5dbb1b8309ccaa9a18a95390#42a5adbee3427d4b5dbb1b8309ccaa9a18a95390"
 dependencies = [
  "base64 0.22.1",
  "borsh 1.8.1",
