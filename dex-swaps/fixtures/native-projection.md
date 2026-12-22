@@ -34,9 +34,15 @@ rows with a proved `invocation`; log rows; log rows with a proved `invocation`;
 rows with a verified context; rows with an execution ordinal; rows inside an
 aggregator route. For a log row, `invocation` names the writer of its evidence
 line, not proof of association; only the verified column counts proven
-pool/user/amount association (DLMM instruction rows, and Orca, Raydium AMM
-v4/CLMM/CPMM and Meteora AMM log rows here). Every row on these blocks was
-attributed and every transaction had a proved order.
+pool/user/amount association (DLMM, Pump.fun and Pump AMM instruction rows,
+and Orca, Raydium AMM v4/CLMM/CPMM and Meteora AMM log rows here). Every
+row on these blocks was attributed and every transaction had a proved order.
+
+All 97 Pump.fun and 436 Pump AMM rows in these four blocks have an independently
+rebuilt parent context. Their encoded legacy rows are unchanged. Synthetic
+cases exercise buys, exact-input buys, sells and accidental matches from
+stale pending trades, missing event evidence and caught failures. Verifying
+the parent does not establish a user's net transfer amount.
 
 No Jupiter v4 or OKX summary row is decoded on these blocks; their invocations
 appear only as routes enclosing venue rows. Summary attribution, OKX
