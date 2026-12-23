@@ -91,7 +91,7 @@ substreams-abis = "2.0.0"
 substreams-solana = "0.16.0"
 # Buffa-native Solana decoder API with current pool-creation layouts and typed
 # accounts; no Substreams runtime in native consumers.
-substreams-solana-idls = { git = "https://github.com/pinax-network/substreams-solana-idls", rev = "42a5adbee3427d4b5dbb1b8309ccaa9a18a95390" }
+substreams-solana-idls = { git = "https://github.com/pinax-network/substreams-solana-idls", rev = "a317a716a0db31e8bafcb7a55a50ededda42ace3" }
 spl-token = "9.0.0"
 # SDK-free error alias fix, pending upstream review.
 substreams-solana-program-instructions = { git = "https://github.com/DenisCarriere/substreams-solana-program-instructions", rev = "10b5b8d402b350b015c8f15af6ff3cac2b44729c" }

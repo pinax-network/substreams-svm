@@ -11,9 +11,9 @@ substreams-solana-idls = { workspace = true }
 spl-transfers = { path = "../spl/transfers" }
 buffa = { workspace = true }
 base64 = "0.22.1"
+solana-program = "2.3.0"
 
 [dev-dependencies]
 borsh = "1"
-solana-program = "2.3.0"
 sha2 = "0.10"
 flate2 = "1"

@@ -359,20 +359,6 @@ fn pool_order_is_deterministic_and_transaction_index_refers_to_supplied_input() 
     );
 }
 #[test]
-fn legacy_pump_v1_is_explicitly_not_covered() {
-    let mut call = pump_call(50);
-    call.data = tagged(
-        "global:create_pool",
-        &pump::instructions::CreatePoolInstructionV1 {
-            index: 1,
-            base_amount_in: 10,
-            quote_amount_in: 20,
-        },
-    );
-    assert!(project(&block(vec![call])).unwrap().pools.is_empty());
-}
-
-#[test]
 fn orca_legacy_and_adaptive_initialization_use_their_own_layouts() {
     let mut legacy = orca_call(50);
     legacy.accounts = vec![
@@ -584,4 +570,164 @@ fn current_pump_suffix_mismatch_and_mixed_versions_are_rejected() {
     let mut old = pump_call(50);
     old.children[0].data = current_pump_call(50).children.remove(0).data;
     assert!(project(&block(vec![old])).unwrap().pools.is_empty());
+}
+
+fn cashback_pump_call(pool: u8) -> Call {
+    let mut call = current_pump_call(pool);
+    let pump::instructions::PumpFunAmmInstruction::CreatePoolV3(current) = pump::instructions::unpack(&call.data).unwrap() else {
+        panic!("wrong fixture")
+    };
+    let init = pump::instructions::CreatePoolInstructionCashback {
+        base: current.base,
+        is_mayhem_mode: current.is_mayhem_mode,
+        is_cashback_coin: pump::instructions::OptionBool(true),
+    };
+    call.data = tagged("global:create_pool", &init);
+    call
+}
+
+#[test]
+fn cashback_creation_uses_shared_fields_without_assuming_a_creator_fee() {
+    let call = cashback_pump_call(50);
+    assert_eq!(call.data.len(), 60);
+    assert_eq!(call.children[0].data.len(), 352);
+    let result = project(&block(vec![call])).unwrap();
+    assert_eq!(result.pools.len(), 1);
+    assert_eq!(result.pools[0].protocol, Protocol::PumpfunAmm);
+    assert_eq!(result.pools[0].tokens, project(&block(vec![current_pump_call(50)])).unwrap().pools[0].tokens);
+    assert_eq!(result.pools[0].creation.instruction.instruction_index, 0);
+    assert!(matches!(result.pools[0].creation.evidence, EvidencePosition::Instruction(p) if p.inner_instruction_index==Some(0)));
+}
+
+#[test]
+fn cashback_creation_rejects_mismatched_legacy_arguments_mode_and_accounts() {
+    for offset in [8, 10, 18, 26, 58] {
+        let mut call = cashback_pump_call(50);
+        call.data[offset] ^= 1;
+        assert!(project(&block(vec![call])).unwrap().pools.is_empty(), "offset {offset}");
+    }
+    for i in [0, 2, 3, 4, 5, 6, 7, 17] {
+        let mut call = cashback_pump_call(50);
+        call.accounts[i] = [99; 32];
+        assert!(project(&block(vec![call])).unwrap().pools.is_empty(), "account {i}");
+    }
+    let mut call = cashback_pump_call(50);
+    call.children[0].data = pump_call(50).children.remove(0).data;
+    assert!(project(&block(vec![call])).unwrap().pools.is_empty());
+}
+
+#[test]
+fn cashback_creation_requires_complete_successful_self_cpi_and_ancestry() {
+    let mut failed = cashback_pump_call(50);
+    failed.failed = true;
+    assert!(project(&block(vec![failed])).unwrap().pools.is_empty());
+    let mut failed_event = cashback_pump_call(50);
+    failed_event.children[0].failed = true;
+    assert!(project(&block(vec![failed_event])).unwrap().pools.is_empty());
+    let mut ancestor = Call::new([88; 32], vec![], vec![]);
+    ancestor.children.push(cashback_pump_call(51));
+    ancestor.failed = true;
+    let mut outer = Call::new([89; 32], vec![], vec![]);
+    outer.children.push(ancestor);
+    assert!(project(&block(vec![outer])).unwrap().pools.is_empty());
+    let mut forged = cashback_pump_call(50);
+    forged.children[0].program = [99; 32];
+    assert!(project(&block(vec![forged])).unwrap().pools.is_empty());
+    let mut unpaired = cashback_pump_call(50);
+    let event = unpaired.children.remove(0);
+    assert!(project(&block(vec![unpaired, event])).unwrap().pools.is_empty());
+    // A successful self-CPI deeper in an unrelated invocation must never
+    // count as the initializer's own event, even when all shared fields match.
+    let mut nested = cashback_pump_call(50);
+    let mut intervening = Call::new([90; 32], vec![], vec![]);
+    intervening.children.push(nested.children.remove(0));
+    nested.children.push(intervening);
+    assert!(project(&block(vec![nested])).unwrap().pools.is_empty());
+    let mut trace = block(vec![cashback_pump_call(50)]);
+    trace.transactions[0].meta.as_option_mut().unwrap().log_messages.push("Log truncated".into());
+    assert!(project(&trace).unwrap().pools.is_empty());
+}
+
+// Complete synthetic historical layouts share the V3 fixture's prefix.
+// The decoder itself always receives the entire invocation and event.
+fn pump_layout(init_len: usize, event_len: usize) -> Call {
+    let mut call = current_pump_call(50);
+    call.data.truncate(init_len);
+    call.children[0].data.truncate(event_len);
+    call
+}
+
+#[test]
+fn pump_admits_only_observed_layout_pairs_and_preserves_provenance() {
+    let reference = project(&block(vec![pump_call(50)])).unwrap();
+    for init in [26, 58, 59, 60, 69, 70] {
+        for event in [309, 341, 342, 351, 352] {
+            let result = project(&block(vec![pump_layout(init, event)])).unwrap();
+            match (init, event) {
+                (26, 309) | (58, 341) | (59, 342 | 352) | (60, 342 | 352) | (70, 352) => {
+                    assert_eq!(result.pools, reference.pools, "layout {init}/{event}");
+                }
+                _ => assert!(result.pools.is_empty(), "layout {init}/{event}"),
+            }
+        }
+    }
+}
+
+const HISTORICAL_PUMP_LAYOUTS: [(usize, usize); 4] = [(26, 309), (59, 342), (59, 352), (60, 342)];
+
+#[test]
+fn pump_creation_self_cpi_requires_only_the_initializers_event_authority() {
+    for (init, event) in HISTORICAL_PUMP_LAYOUTS.into_iter().chain([(58, 341), (60, 352), (70, 352)]) {
+        for accounts in [vec![], vec![[99; 32]], vec![[17; 32], [99; 32]]] {
+            let mut call = pump_layout(init, event);
+            call.children[0].accounts = accounts;
+            assert!(project(&block(vec![call])).unwrap().pools.is_empty(), "layout {init}/{event}");
+        }
+        let mut call = pump_layout(init, event);
+        call.accounts[16] = [99; 32];
+        assert!(project(&block(vec![call])).unwrap().pools.is_empty(), "layout {init}/{event}");
+    }
+}
+
+#[test]
+fn historical_pump_checks_every_shared_argument_and_account() {
+    for (init, event) in HISTORICAL_PUMP_LAYOUTS {
+        // Index, input amounts, and (where present) coin creator and mode.
+        for offset in [8, 10, 18, 26, 58].into_iter().filter(|offset| *offset < init) {
+            let mut call = pump_layout(init, event);
+            call.data[offset] ^= 1;
+            assert!(project(&block(vec![call])).unwrap().pools.is_empty(), "layout {init}/{event}, offset {offset}");
+        }
+        for index in [0, 2, 3, 4, 5, 6, 7, 17] {
+            let mut call = pump_layout(init, event);
+            call.accounts[index] = [99; 32];
+            assert!(project(&block(vec![call])).unwrap().pools.is_empty(), "layout {init}/{event}, account {index}");
+        }
+    }
+}
+
+#[test]
+fn historical_pump_requires_a_successful_direct_self_cpi_and_complete_trace() {
+    for (init, event) in HISTORICAL_PUMP_LAYOUTS {
+        let mut call = pump_layout(init, event);
+        let sibling = call.children.remove(0);
+        let mut parent = Call::new([88; 32], vec![], vec![]);
+        parent.children.extend([call, sibling]);
+        assert!(project(&block(vec![parent])).unwrap().pools.is_empty());
+
+        let mut call = pump_layout(init, event);
+        call.children[0].failed = true;
+        assert!(project(&block(vec![call])).unwrap().pools.is_empty());
+
+        let mut parent = Call::new([88; 32], vec![], vec![]);
+        parent.failed = true;
+        parent.children.push(pump_layout(init, event));
+        let mut outer = Call::new([89; 32], vec![], vec![]);
+        outer.children.push(parent);
+        assert!(project(&block(vec![outer])).unwrap().pools.is_empty());
+
+        let mut trace = block(vec![pump_layout(init, event)]);
+        trace.transactions[0].meta.as_option_mut().unwrap().log_messages.push("Log truncated".into());
+        assert!(project(&trace).unwrap().pools.is_empty());
+    }
 }

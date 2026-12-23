@@ -46,8 +46,21 @@ for d in svm-transfers/clickhouse svm-dex/clickhouse; do
 done
 ```
 
-Packing is offline and deterministic. `spkg/.gitignore` re-includes `*.spkg`,
-so `git add spkg/<file>` works; the generated `schema.sql` stays ignored.
+For the pool graph, keep the pinned `solana_common` import and pack the
+reviewed workspace build after updating the package version and README.
+
+```sh
+(cd dex-swaps-pools && substreams pack substreams.yaml -o "$R/spkg/{spkgDefaultName}")
+cargo +1.85.0 test --locked -p dex-pools -p dex-swaps-pools
+```
+
+Packing is offline. Repeated packs with CLI commit `be35ad3` can emit the same
+protobuf file descriptors in a different order. This changes the package
+digest even when the embedded WASM, module hashes and metadata agree. Compare
+the descriptors and binaries before attributing a difference to order alone.
+Pin and upload the exact reviewed file. The package test also checks native
+and WASM results on captured Pump.fun, Orca, Aldrin and Raydium transactions.
+`spkg/.gitignore` re-includes `*.spkg`, so `git add spkg/<file>` works.
 
 ## Record and check
 

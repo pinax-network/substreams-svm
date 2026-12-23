@@ -33,8 +33,36 @@ DEX package, implemented creation variants, source evidence and remaining gaps.
 Coverage currently includes 25 protocol families; it does **not** yet satisfy
 all advertised DEX protocols or every historical initialization layout.
 
-Pump.fun AMM V2/current V3 and Orca's three initialization variants retain their
-matched-event admission. Other covered protocols expose identity through shared
+Pump AMM requires the creation instruction and a successful direct event
+self-CPI with exactly the initializer’s event authority as its sole account.
+The supported byte lengths for instruction/event are 26/309, 58/341,
+59/342, 59/352, 60/342, 60/352 and 70/352. Check all shared fields. Neither a
+missing creator nor a fee or reward argument is inferred. See the
+[shared creation layouts](https://github.com/pinax-network/substreams-solana-idls/blob/a317a716a0db31e8bafcb7a55a50ededda42ace3/docs/pump-amm-creation.md).
+
+Orca Whirlpool normally requires a matching `PoolInitialized` log. For V1
+and V2 only, block projection can also prove an early creation through slot
+321,937,329, the last verified eventless example. This limit describes the
+observed coverage. The exact program upgrade slot is unknown. The
+[historical path](src/orca_history.rs) checks the pool, fee tier and V2
+token badge addresses, ordered mints, writable signers, funded pool and
+vault allocations, both token initializations and zero post-balances owned
+by the pool. All five operations must be direct children of the same
+successful initializer, even when it ran inside another program.
+The transaction must have a complete successful trace and no program data
+logs. Evidence is recorded as `Initialization`. Adaptive fees and later
+creations still require the event. See the [signed captures](tests/fixtures/orca-history/README.md)
+for a nested call, Token-2022 support and a rejected fee-tier conflict.
+
+Historical Pump.fun bonding curves with no creator argument or a 33-byte
+CreateV2 suffix require the matching outer instruction, signers, curve
+allocation, associated vault creation and event log. Calls with an event
+authority must also have the exact matching self-CPI. The log index is
+preserved as evidence. These formats are available only through block
+projection. A short instruction alone is ambiguous. The 35-byte suffix and
+the 69/351 AMM layout remain unsupported.
+
+Other covered protocols expose identity through shared
 IDL initialization account decoders. Those records require the exact successful
 initialization invocation and every successful ancestor; their evidence is
 `Initialization`, and event-derived metadata is not invented. Order-book records
@@ -45,8 +73,12 @@ Stabble retains every underlying mint in weight order, excluding its LP mint.
 message shapes. It accepts the workspace's legacy, v0 and v1 admission policy.
 Failed transactions produce no records. An exact alignment of instruction
 positions with runtime logs proves invocation outcomes, including caught CPI
-failures and ancestors. Missing, truncated, inconsistent or forged runtime
-traces cannot establish a committed initialization.
+failures and ancestors. If every inner stack height is absent, the historical
+pool reader requires the complete runtime trace to establish depths, parents
+and successful exits. [Raydium AMM v4](tests/fixtures/raydium-history/README.md)
+provides a captured example. Mixed heights, contradictory depths, malformed
+or truncated traces cannot establish a committed initialization. The default
+invocation proof used for swaps still requires recorded inner heights.
 
 SPL Token Swap, Saros and Aldrin initializers contain custody vaults rather than mint
 addresses. Their identities use only token metadata for those exact vaults from

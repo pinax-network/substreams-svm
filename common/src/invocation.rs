@@ -45,6 +45,60 @@ pub struct Trace {
 /// Returns `None` for incomplete, truncated, malformed, or ambiguous evidence.
 /// The caller must separately validate transaction structure and success.
 pub fn prove(tx: &ConfirmedTransaction) -> Option<Trace> {
+    align(tx, false)
+}
+
+/// Pool creation only. Older blocks omit *all* inner stack heights. Recover
+/// their parent relationships from a complete, successful runtime log, never
+/// by filling holes in a partially recorded trace or rewriting the input.
+/// As with [`prove`], the caller must validate the transaction structure.
+pub fn prove_pool_creation(tx: &ConfirmedTransaction) -> Option<Trace> {
+    let meta = tx.meta.as_option()?;
+    if !tx.is_successful() {
+        return None;
+    }
+    let mut inner = meta.inner_instructions.iter().flat_map(|group| &group.instructions);
+    let Some(first) = inner.next() else { return prove(tx) };
+    let historical = first.stack_height.is_none();
+    if inner.any(|ix| ix.stack_height.is_none() != historical) {
+        return None;
+    }
+    if !historical {
+        return prove(tx);
+    }
+
+    // The SDK walk can silently drop invalid or repeated groups. Do not
+    // recover depth from a log for a different set of instructions.
+    let message = tx.transaction.as_option()?.message.as_option()?;
+    let mut groups = std::collections::BTreeSet::new();
+    if meta
+        .inner_instructions
+        .iter()
+        .any(|g| g.index as usize >= message.instructions.len() || !groups.insert(g.index))
+    {
+        return None;
+    }
+    align(tx, true)
+}
+
+// Without recorded heights, require every log line to be accounted for.
+// Only a currently executing program may write non-invocation lines.
+fn historical_auxiliary(log: &str, program: &[u8]) -> bool {
+    if log.starts_with("Program log:") || log.starts_with("Program data:") {
+        return true;
+    }
+    if let Some(rest) = log.strip_prefix("Program return: ") {
+        return rest.split_once(' ').is_some_and(|(key, _)| key == base58::encode(program));
+    }
+    let Some(rest) = log.strip_prefix("Program ").and_then(|rest| rest.strip_suffix(" compute units")) else {
+        return false;
+    };
+    let Some((key, numbers)) = rest.split_once(" consumed ") else { return false };
+    let Some((used, limit)) = numbers.split_once(" of ") else { return false };
+    key == base58::encode(program) && [used, limit].iter().all(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
+fn align(tx: &ConfirmedTransaction, historical: bool) -> Option<Trace> {
     let meta = tx.meta.as_option()?;
     // Past the byte limit the runtime drops each line that does not fit and
     // writes this marker once, yet it still records later lines that fit. Lines
@@ -73,26 +127,28 @@ pub fn prove(tx: &ConfirmedTransaction) -> Option<Trace> {
     let mut emitters: Vec<Option<usize>> = Vec::with_capacity(meta.log_messages.len());
     for (log_index, log) in meta.log_messages.iter().enumerate() {
         let Some((program, event)) = parse_log(log).ok()? else {
+            if historical && !historical_auxiliary(log, &expected[*stack.last()?].1) {
+                return None;
+            }
             emitters.push(stack.last().copied());
             continue;
         };
         if let Event::Invoke(depth) = event {
-            if depth as usize != stack.len() + 1 {
+            if depth as usize != stack.len() + 1 || (historical && depth > 5) {
                 return None;
             }
-            while let Some((position, candidate, candidate_depth)) = expected.get(cursor) {
-                if candidate == &program && *candidate_depth == Some(depth) {
-                    break;
+            let position = loop {
+                let (position, candidate, candidate_depth) = expected.get(cursor)?;
+                if candidate == &program && (*candidate_depth == Some(depth) || (historical && candidate_depth.is_none())) {
+                    break position;
                 }
-                if !without_logs(*position, candidate) {
+                // The historical proof requires one invocation per recorded
+                // instruction. Do not skip even a silent precompile here.
+                if historical || !without_logs(*position, candidate) {
                     return None;
                 }
                 cursor += 1;
-            }
-            let (position, candidate, candidate_depth) = expected.get(cursor)?;
-            if candidate != &program || *candidate_depth != Some(depth) {
-                return None;
-            }
+            };
             // An inner instruction runs inside its own outer instruction. The
             // depth check alone would accept an inner instruction recorded at
             // height 1, or one of a skipped precompile's group, inside another
@@ -114,6 +170,7 @@ pub fn prove(tx: &ConfirmedTransaction) -> Option<Trace> {
             }
             outcomes[index] = match event {
                 Event::Success => InvocationOutcome::Succeeded,
+                Event::Failure if historical => return None,
                 Event::Failure => InvocationOutcome::Failed,
                 Event::Invoke(_) => unreachable!(),
             };
@@ -123,7 +180,7 @@ pub fn prove(tx: &ConfirmedTransaction) -> Option<Trace> {
         return None;
     }
     while let Some((position, candidate, _)) = expected.get(cursor) {
-        if !without_logs(*position, candidate) {
+        if historical || !without_logs(*position, candidate) {
             return None;
         }
         cursor += 1;
@@ -439,6 +496,90 @@ mod tests {
         InstructionPosition {
             instruction_index,
             inner_instruction_index,
+        }
+    }
+
+    fn historical_transaction() -> pb::ConfirmedTransaction {
+        let mut tx = transaction();
+        for ix in &mut tx.meta.as_option_mut().unwrap().inner_instructions[0].instructions {
+            ix.stack_height = None;
+        }
+        tx
+    }
+
+    #[test]
+    fn only_pool_creation_can_recover_an_entirely_absent_height_series() {
+        let mut modern = with_logged_instruction(transaction(), [4; 32]);
+        let mut old = with_logged_instruction(historical_transaction(), [4; 32]);
+        for tx in [&mut modern, &mut old] {
+            let child = base58::encode([3; 32]);
+            logs(tx).splice(
+                3..3,
+                [
+                    "Program log: Instruction: Create".to_owned(),
+                    "Program data: AAAA".to_owned(),
+                    format!("Program return: {child} AAAA"),
+                    format!("Program {child} consumed 25 of 100 compute units"),
+                ],
+            );
+        }
+        let expected = prove(&modern).unwrap();
+        assert_eq!(prove_pool_creation(&modern).unwrap().evidence, expected.evidence);
+        let recovered = prove_pool_creation(&old).unwrap();
+        assert_eq!(recovered.evidence, expected.evidence);
+        assert_eq!(recovered.emitters, expected.emitters);
+        assert_eq!(recovered.emitters[4], Some(position(0, Some(1))));
+        assert_eq!(recovered.evidence[&position(0, Some(1))].parent, Some(position(0, Some(0))));
+        assert!(prove(&old).is_none(), "strict callers still require recorded heights");
+    }
+
+    #[test]
+    fn pool_creation_never_repairs_mixed_or_contradictory_heights() {
+        for (first, second) in [(Some(2), None), (None, Some(3)), (Some(2), Some(2)), (Some(0), Some(0))] {
+            let mut tx = transaction();
+            let inner = &mut tx.meta.as_option_mut().unwrap().inner_instructions[0].instructions;
+            inner[0].stack_height = first;
+            inner[1].stack_height = second;
+            assert!(prove_pool_creation(&tx).is_none());
+        }
+    }
+
+    #[test]
+    fn historical_pool_proof_needs_a_complete_successful_unambiguous_log() {
+        let b = base58::encode([2; 32]);
+        for mutation in 0..14 {
+            let mut tx = historical_transaction();
+            match mutation {
+                0 => logs(&mut tx).push("Log truncated".into()),
+                1 => {
+                    logs(&mut tx).pop();
+                }
+                2 => logs(&mut tx)[1] = format!("Program {b} invoke [3]"),
+                3 => logs(&mut tx)[2] = format!("Program {b} invoke [3]"),
+                4 => logs(&mut tx)[4] = format!("Program {b} failed: caught"),
+                5 => logs(&mut tx)[3] = format!("Program {b} success"),
+                6 => logs(&mut tx).insert(3, format!("Program {b} consumed 1 of 100 compute units")),
+                7 => logs(&mut tx).insert(3, "unexpected runtime line".into()),
+                8 => logs(&mut tx).push("Program data: AAAA".into()),
+                9 => tx = with_silent_instruction(tx, ED25519),
+                10 => {
+                    let groups = &mut tx.meta.as_option_mut().unwrap().inner_instructions;
+                    groups.push(groups[0].clone());
+                }
+                11 => tx.meta.as_option_mut().unwrap().inner_instructions[0].index = 1,
+                12 => tx.meta.as_option_mut().unwrap().err = Some(pb::TransactionError::default()).into(),
+                13 => {
+                    // Even a balanced, program-aligned trace cannot reassign
+                    // an inner call to a different outer instruction.
+                    let a = base58::encode([1; 32]);
+                    logs(&mut tx).insert(1, format!("Program {a} success"));
+                    logs(&mut tx).pop();
+                    logs(&mut tx)[2] = format!("Program {b} invoke [1]");
+                    logs(&mut tx)[3] = format!("Program {} invoke [2]", base58::encode([3; 32]));
+                }
+                _ => unreachable!(),
+            }
+            assert!(prove_pool_creation(&tx).is_none(), "mutation {mutation}");
         }
     }
 

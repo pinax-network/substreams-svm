@@ -92,21 +92,29 @@ fn pump_bonding_curve(ix: &InstructionView<'_>) -> Option<Candidate> {
         }
         _ => return None,
     };
-    Some(Candidate {
+    Some(curve_candidate(mint.to_bytes(), vault.to_bytes(), pool.to_bytes(), program.to_bytes(), quote))
+}
+
+pub(crate) fn historical_curve(creation: pump::historical::HistoricalCreation) -> Candidate {
+    curve_candidate(creation.mint, creation.vault, creation.curve, creation.token_program, native_sol())
+}
+
+fn curve_candidate(mint: [u8; 32], vault: [u8; 32], pool: [u8; 32], program: [u8; 32], quote: Token) -> Candidate {
+    Candidate {
         protocol: Protocol::PumpfunBondingCurve,
-        address: pool.to_bytes(),
+        address: pool,
         program_id: pump::PROGRAM_ID,
         tokens: vec![
             Token {
-                mint: mint.to_bytes(),
-                vault: Some(vault.to_bytes()),
+                mint,
+                vault: Some(vault),
                 decimals: None,
-                token_program: Some(program.to_bytes()),
+                token_program: Some(program),
                 is_native: false,
             },
             quote,
         ],
-    })
+    }
 }
 
 fn native_sol() -> Token {

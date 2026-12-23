@@ -161,6 +161,15 @@ original index in the unfiltered block. Every row adds:
   - Meteora DLMM instruction rows: the swap that made the event self-CPI (the
     parent of `invocation`), when its pool, user and token accounts match the
     event's intrinsic pool/user.
+  - Meteora DAMM v2 and Raydium Launchpad instruction rows use the
+    successful immediate parent of a matching program event self-CPI.
+    DAMM verifies swap parameters, direction, mint order, referral,
+    token programs and limits for exact-in, partial and exact-out swaps.
+    Its output remains the reserve amount before token transfer fees.
+    Launchpad checks buy/sell and exact-in/out, account roles, pool,
+    reserve changes, quote fees and limits. Token-2022 fees and final
+    buys at migration can affect the exact amount. The row reports the
+    curve amounts. Filter zero amounts separately when counting volume.
   - Pump.fun and Pump AMM instruction rows use the immediate parent of the
     event self-CPI. That trade must agree with the event program, authority,
     user, direction, positive amounts and instruction limits. For a buy or

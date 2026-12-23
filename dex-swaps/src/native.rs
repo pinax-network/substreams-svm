@@ -51,7 +51,8 @@ pub struct ProjectedSwap {
     /// when the invocation succeeded. It proves which instruction the fields
     /// came from, not what they mean: a verified row keeps the adapter's own
     /// field semantics.
-    /// - Meteora DLMM, Pump.fun and Pump AMM: the swap that made the event self-CPI,
+    /// - Meteora DLMM, DAMM v2, Raydium Launchpad, Pump.fun and Pump AMM:
+    ///   the swap that made the event self-CPI,
     ///   which is the parent of `invocation`.
     /// - Orca Whirlpool, Raydium AMM v4/CLMM/CPMM and Meteora AMM log rows:
     ///   `invocation` itself, when its swap instruction and the evidence line
@@ -290,12 +291,14 @@ fn annotate(tx: &ConfirmedTransaction, trace: &crate::native_outcome::Trace, row
                         if let Some(parent) = evidence.parent {
                             if let (Some(event), Some(context)) = (instructions.get(&position), instructions.get(&parent)) {
                                 let matches = match row.swap.protocol.as_known() {
+                                    Some(pb::Protocol::MeteoraDaam) => crate::meteora_daam::matches_context(context, event, &row.swap),
+                                    Some(pb::Protocol::RaydiumLaunchpad) => crate::raydium_launchpad::matches_context(context, event, &row.swap),
                                     Some(pb::Protocol::MeteoraDlmm) => crate::meteora_dlmm::matches_context(context, event, &row.swap),
                                     Some(pb::Protocol::Pumpfun) => crate::pumpfun::matches_context(context, event, &row.swap),
                                     Some(pb::Protocol::PumpfunAmm) => crate::pumpfun_amm::matches_context(context, event, &row.swap),
                                     _ => false,
                                 };
-                                if matches {
+                                if matches && trace.evidence.get(&parent).is_some_and(|parent| parent.outcome == InvocationOutcome::Succeeded) {
                                     row.verified_context = Some(parent);
                                 }
                             }

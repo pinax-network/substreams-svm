@@ -34,7 +34,7 @@ rows with a proved `invocation`; log rows; log rows with a proved `invocation`;
 rows with a verified context; rows with an execution ordinal; rows inside an
 aggregator route. For a log row, `invocation` names the writer of its evidence
 line, not proof of association; only the verified column counts proven
-pool/user/amount association (DLMM, Pump.fun and Pump AMM instruction rows,
+pool/user/amount association (DLMM, DAMM v2, Pump.fun and Pump AMM instruction rows,
 and Orca, Raydium AMM v4/CLMM/CPMM and Meteora AMM log rows here). Every
 row on these blocks was attributed and every transaction had a proved order.
 
@@ -50,3 +50,22 @@ verification, route sharing with the venue leg and the count-once rule (on
 nested routes, and on an unverified OKX summary leaked into another route) are
 covered by synthetic fixtures that run through `project()` in
 `native_execution_tests`. These counts describe four blocks, not live coverage.
+
+## Raydium Launchpad
+
+These two additional single-transaction captures exercise fee and migration
+limits separately from the four-block summary. Each keeps the original
+transaction, metadata, keys and logs. The first call is a Token-2022 sell
+with a smaller credited input than the requested amount. The second is a
+nested buy capped at migration. The projected amounts are the curve amounts.
+Both transactions have a successful immediate parent for the event.
+
+To reproduce, decode the finalized Firehose block, keep just the indicated
+zero-based transaction, retain the block fields and serialize the protobuf
+deterministically. Compress with gzip using mtime zero. Hashes below cover
+the uncompressed block bytes. Both original signatures were verified.
+
+| Slot | Transaction | Original SHA-256 | Selected SHA-256 |
+| --- | --- | --- | --- |
+| [483344400](launchpad-483344400-selected.pb.gz) | [278](https://explorer.solana.com/tx/CU2EGczVRFpiENYNyDAebdbz4bwV8PbXArzMeuy1X824vBVaGYDZugTdxDsp4Xac6Kaxbx8Q47NFyhW7dYLZmwC) | `ecdf01364974c591974150709ec591d0620f1f7e8a9f40ac1b515abac7cd3c51` | `225293930458b1c1cc1fc21597a101042f1e19e83d49249e607367cba77347f9` |
+| [483843987](launchpad-483843987-selected.pb.gz) | [330](https://explorer.solana.com/tx/2xM2ZRxHdDeSVFxWciJjPxMEzP8G6CVwLACGRsjM5DtwK4WVspFYqnFq7rRz3CAc5ZvxmcqjXr9LxqPGNXWB19rD) | `2e0eddf5ea17366e292e7c83de11a710e32a589f22d477daad89b9aab800ed63` | `f580b545748df1b4c586cdd778cbf6536e521ad15f6a6957f2dde6ac6b86a389` |

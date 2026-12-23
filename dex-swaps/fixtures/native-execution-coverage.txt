@@ -12,7 +12,7 @@
 #   routed          rows with an `aggregator_route`
 PROTOCOL_JUPITER_V6: rows=89 attributed=89 log=0 log_attributed=0 verified=0 ordered=89 routed=89
 PROTOCOL_METEORA_AMM: rows=3 attributed=3 log=3 log_attributed=3 verified=3 ordered=3 routed=2
-PROTOCOL_METEORA_DAAM: rows=3 attributed=3 log=0 log_attributed=0 verified=0 ordered=3 routed=1
+PROTOCOL_METEORA_DAAM: rows=3 attributed=3 log=0 log_attributed=0 verified=3 ordered=3 routed=1
 PROTOCOL_METEORA_DLMM: rows=16 attributed=16 log=0 log_attributed=0 verified=16 ordered=16 routed=12
 PROTOCOL_ORCA_WHIRLPOOL: rows=32 attributed=32 log=32 log_attributed=32 verified=32 ordered=32 routed=7
 PROTOCOL_PUMPFUN: rows=97 attributed=97 log=0 log_attributed=0 verified=97 ordered=97 routed=1

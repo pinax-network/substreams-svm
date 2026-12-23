@@ -8,6 +8,7 @@ use std::collections::{btree_map::Entry, BTreeMap};
 mod additional_venues;
 mod aldrin;
 mod other_venues;
+pub(crate) use other_venues::historical_curve;
 mod raydium_meteora;
 mod token_swaps;
 

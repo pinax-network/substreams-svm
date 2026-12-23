@@ -2,10 +2,27 @@
 
 These fixtures contain **one selected complete transaction**, with its original
 block metadata, encoded as `sf.solana.type.v1.Block`. They are **not complete
-blocks** and are **not bytes returned by a Firehose provider**. Transaction
-instruction order, inner instructions, account keys, loaded addresses, balances,
-and runtime logs are preserved from public Solana JSON-RPC. The selected
-transaction is at local index **0**; the original source index is recorded below.
+blocks**. Each selected transaction is at local index **0**. Instruction order,
+inner instructions, account keys, loaded addresses, balances and runtime logs
+are preserved.
+
+## Pump AMM cashback initializer
+
+`pump-cashback-483840623-selected.pb.gz` comes from a finalized Solana Firehose
+block at slot 483840623, hash `CRCuNnjhw1sb2qZgcr5oAYvaMT4ymy24zLV6zsjFP9iB`.
+The source protobuf SHA-256 is
+`318ece301b8824e16855b837af4c74cbd0fb46874f92cb3e2627662a4405c316`.
+Retain transaction 323 of 401 (zero-based) and all block metadata, then
+serialize the block and gzip with mtime 0. The uncompressed selected block
+SHA-256 is `9cf4b420724e2a3f4646648b272990ee5a1ff7d3ba553d33bc69bc54e5b56937`.
+This capture starts with protobuf and has no JSON-RPC companion.
+
+Signature `5NmuL7PWbYugVhHGRUuQQ8CVZZvVxvNafpMjwH7GKxhJHijXsdtSzttB77k7e5Hv5M4begMhxhyaQjwdmonADiPq`
+has the 60-byte creation instruction at outer position 5 and its 352-byte
+V3 event at inner position 21. The test checks ordered mints and vaults for
+the SPL and Token-2022 accounts and requires the exact successful self-CPI.
+
+## Public JSON-RPC fixtures
 
 All four full source blocks were fetched on **2026-10-26** from the public
 `https://api.mainnet-beta.solana.com` endpoint with:

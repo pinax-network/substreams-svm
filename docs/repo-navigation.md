@@ -96,7 +96,7 @@ not rely on the legacy store or its historical deduplication. Both branches
 retain their own first value for each pool over the history they ingest. See the
 [native decoder](../dex-pools/README.md) and
 [pool store package](../dex-swaps-pools/README.md). The package name is
-`dex_swaps_pools`, packed as `spkg/dex-swaps-pools-v0.1.0.spkg`; native consumers
+`dex_swaps_pools`, packed as `spkg/dex-swaps-pools-v0.2.0.spkg`; native consumers
 still use the `dex-pools` library. The [pool decoder coverage checklist](pool-decoder-coverage.md)
 tracks every advertised protocol, qualified initialization variants and remaining
 gaps. Native initialization exports also accept explicit token-account metadata

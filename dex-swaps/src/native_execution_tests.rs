@@ -1563,3 +1563,41 @@ fn real_blocks_attribute_log_rows_without_changing_legacy_output() {
         .collect();
     assert_eq!(format!("{}\nunordered transactions={unordered_transactions}\n", summary.join("\n")), golden);
 }
+
+#[path = "meteora_daam_tests.rs"]
+mod meteora_daam_tests;
+
+#[test]
+fn captured_launchpad_fees_and_migration_keep_the_curve_amounts() {
+    // See fixtures/native-projection.md for original slots and transaction positions.
+    for (capture, parent, event, pool, input, output) in [
+        (
+            include_bytes!("../fixtures/launchpad-483344400-selected.pb.gz").as_slice(),
+            at(3, None),
+            at(3, Some(0)),
+            "Hb6Kupqr5tWJ6JfWQA8kaGRsi2Rz8T4PT7X9Y7CcGE5N",
+            5_107_870_351_859,
+            412_804_185,
+        ),
+        (
+            include_bytes!("../fixtures/launchpad-483843987-selected.pb.gz").as_slice(),
+            at(4, Some(3)),
+            at(4, Some(4)),
+            "GYXYwXMCfYc281jmP1VnQdHe9zKWgPxJU82S1SLR4f5g",
+            3_156_200_497,
+            29_655_275_773_537,
+        ),
+    ] {
+        let mut bytes = Vec::new();
+        GzDecoder::new(capture).take(1024 * 1024).read_to_end(&mut bytes).unwrap();
+        let block = <source::Block as buffa::Message>::decode_from_slice(&bytes).unwrap();
+        let rows = project_rows(&block);
+        let trades = by_protocol(&rows, pb::Protocol::RaydiumLaunchpad);
+        assert_eq!(trades.len(), 1);
+        let row = trades[0];
+        assert_eq!(row.invocation, Some(event));
+        assert_eq!(row.verified_context, Some(parent));
+        assert_eq!(base58::encode(&row.swap.amm_pool), pool);
+        assert_eq!((row.swap.input_amount, row.swap.output_amount), (input, output));
+    }
+}
