@@ -98,15 +98,65 @@ pub(crate) fn validate(candidate: Candidate) -> Option<Candidate> {
 
 fn pump_pool(ix: &InstructionView<'_>, data: &[u8]) -> Option<Candidate> {
     use pump::{events::PumpFunAmmEvent, instructions::PumpFunAmmInstruction};
+    let accounts = pump::accounts::get_create_pool_accounts(ix).ok()?;
+    if accounts.program.to_bytes() != pump::PROGRAM_ID {
+        return None;
+    }
+    let candidate = |base_decimals, quote_decimals| {
+        Some(Candidate {
+            protocol: Protocol::PumpfunAmm,
+            address: accounts.pool.to_bytes(),
+            program_id: pump::PROGRAM_ID,
+            tokens: vec![
+                Token {
+                    is_native: false,
+                    mint: accounts.base_mint.to_bytes(),
+                    vault: Some(accounts.pool_base_token_account.to_bytes()),
+                    decimals: Some(base_decimals),
+                    token_program: Some(accounts.base_token_program.to_bytes()),
+                },
+                Token {
+                    is_native: false,
+                    mint: accounts.quote_mint.to_bytes(),
+                    vault: Some(accounts.pool_quote_token_account.to_bytes()),
+                    decimals: Some(quote_decimals),
+                    token_program: Some(accounts.quote_token_program.to_bytes()),
+                },
+            ],
+        })
+    };
+
     let (init, event) = match (pump::instructions::unpack(ix.data()).ok()?, pump::events::unpack(data).ok()?) {
-        (PumpFunAmmInstruction::CreatePoolV2(init), PumpFunAmmEvent::CreatePoolEventV2(event)) => (init, event),
-        (PumpFunAmmInstruction::CreatePoolCashback(init), PumpFunAmmEvent::CreatePoolEventV3(event)) => {
-            // Historical create_pool supplies only the mode in common with the
-            // current event suffix. The event has no cashback field, and the
-            // instruction has no creator fee, edit permission, or holder reward.
-            if init.is_mayhem_mode != event.is_mayhem_mode {
+        (PumpFunAmmInstruction::CreatePoolV1(init), PumpFunAmmEvent::CreatePoolEventV1(event)) => {
+            // V1 has a pool creator but predates coin_creator on both sides.
+            if event.pool != accounts.pool
+                || event.base_mint != accounts.base_mint
+                || event.quote_mint != accounts.quote_mint
+                || event.creator != accounts.creator
+                || event.lp_mint != accounts.lp_mint
+                || event.user_base_token_account != accounts.user_base_token_account
+                || event.user_quote_token_account != accounts.user_quote_token_account
+                || event.index != init.index
+                || event.base_amount_in != init.base_amount_in
+                || event.quote_amount_in != init.quote_amount_in
+            {
                 return None;
             }
+            return candidate(event.base_mint_decimals, event.quote_mint_decimals);
+        }
+        (PumpFunAmmInstruction::CreatePoolV2(init), PumpFunAmmEvent::CreatePoolEventV2(event)) => (init, event),
+        // The two historical instructions share only the mode flag with the
+        // event suffix. Neither event contains the cashback argument.
+        (PumpFunAmmInstruction::CreatePoolMayhem(init), PumpFunAmmEvent::CreatePoolEventMayhem(event)) if init.is_mayhem_mode == event.is_mayhem_mode => {
+            (init.base, event.base)
+        }
+        (PumpFunAmmInstruction::CreatePoolMayhem(init), PumpFunAmmEvent::CreatePoolEventV3(event)) if init.is_mayhem_mode == event.is_mayhem_mode => {
+            (init.base, event.base)
+        }
+        (PumpFunAmmInstruction::CreatePoolCashback(init), PumpFunAmmEvent::CreatePoolEventMayhem(event)) if init.is_mayhem_mode == event.is_mayhem_mode => {
+            (init.base, event.base)
+        }
+        (PumpFunAmmInstruction::CreatePoolCashback(init), PumpFunAmmEvent::CreatePoolEventV3(event)) if init.is_mayhem_mode == event.is_mayhem_mode => {
             (init.base, event.base)
         }
         (PumpFunAmmInstruction::CreatePoolV3(init), PumpFunAmmEvent::CreatePoolEventV3(event)) => {
@@ -121,7 +171,6 @@ fn pump_pool(ix: &InstructionView<'_>, data: &[u8]) -> Option<Candidate> {
         }
         _ => return None,
     };
-    let accounts = pump::accounts::get_create_pool_accounts(ix).ok()?;
     if event.pool != accounts.pool
         || event.base_mint != accounts.base_mint
         || event.quote_mint != accounts.quote_mint
@@ -133,31 +182,10 @@ fn pump_pool(ix: &InstructionView<'_>, data: &[u8]) -> Option<Candidate> {
         || event.base_amount_in != init.base_amount_in
         || event.quote_amount_in != init.quote_amount_in
         || event.coin_creator != init.coin_creator
-        || accounts.program.to_bytes() != pump::PROGRAM_ID
     {
         return None;
     }
-    Some(Candidate {
-        protocol: Protocol::PumpfunAmm,
-        address: event.pool.to_bytes(),
-        program_id: pump::PROGRAM_ID,
-        tokens: vec![
-            Token {
-                is_native: false,
-                mint: event.base_mint.to_bytes(),
-                vault: Some(accounts.pool_base_token_account.to_bytes()),
-                decimals: Some(event.base_mint_decimals),
-                token_program: Some(accounts.base_token_program.to_bytes()),
-            },
-            Token {
-                is_native: false,
-                mint: event.quote_mint.to_bytes(),
-                vault: Some(accounts.pool_quote_token_account.to_bytes()),
-                decimals: Some(event.quote_mint_decimals),
-                token_program: Some(accounts.quote_token_program.to_bytes()),
-            },
-        ],
-    })
+    candidate(event.base_mint_decimals, event.quote_mint_decimals)
 }
 
 fn orca_pool(ix: &InstructionView<'_>, data: &[u8]) -> Option<Candidate> {

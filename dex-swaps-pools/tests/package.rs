@@ -11,7 +11,8 @@ use package_wasm::{Package, Sources};
 use std::{io::Read, path::Path};
 use substreams::pb::sf::substreams::foundational_store::model::v2::SinkEntries;
 
-fn package() -> Package {
+#[test]
+fn previously_released_package_is_unchanged() {
     let package = Package::open(Path::new(env!("CARGO_MANIFEST_DIR")).join("../spkg/dex-swaps-pools-v0.1.0.spkg"));
     // Built with Rust 1.85.0, workspace feature unification and the path-remap
     // flags documented in docs/releasing.md. Never replace a released package.
@@ -19,6 +20,15 @@ fn package() -> Package {
     assert_eq!(
         package.binary_of("map_pool_entries"),
         "21fe83be2caa86758b272e1d279f29d5da9fc0c46e04ea40fb5b1fa5b633cb2d"
+    );
+}
+
+fn package() -> Package {
+    let package = Package::open(Path::new(env!("CARGO_MANIFEST_DIR")).join("../spkg/dex-swaps-pools-v0.2.0.spkg"));
+    assert_eq!(package.sha256, "c2908517dbe6cd8b8171a868637f1c07d69a668c944d5ce1e7e6188dfb159483");
+    assert_eq!(
+        package.binary_of("map_pool_entries"),
+        "161a7e4f3c3f70a4eea64d20ca339c25275685d2fc6a8ae822ec56fc524c11cf"
     );
     package
 }
@@ -43,7 +53,7 @@ fn run(package: &Package, block: &Block) -> Result<Vec<u8>, String> {
 #[test]
 fn committed_package_runs_one_no_vote_input_and_matches_native_creation_records() {
     let package = package();
-    assert_eq!(package.meta[0], ("dex_swaps_pools".to_owned(), "v0.1.0".to_owned()));
+    assert_eq!(package.meta[0], ("dex_swaps_pools".to_owned(), "v0.2.0".to_owned()));
     assert_eq!(package.wiring("map_pool_entries", ""), "map_pool_entries <- [map map_pool_creations]");
     assert_eq!(
         package.wiring("map_pool_creations", ""),
@@ -55,6 +65,26 @@ fn committed_package_runs_one_no_vote_input_and_matches_native_creation_records(
             include_bytes!("../../dex-pools/fixtures/pump-v2-349999876-selected.pb.gz").as_slice(),
             pb::Protocol::PROTOCOL_PUMPFUN_AMM,
             0,
+        ),
+        (
+            include_bytes!("../../dex-pools/fixtures/pump-cashback-483840623-selected.pb.gz").as_slice(),
+            pb::Protocol::PROTOCOL_PUMPFUN_AMM,
+            1,
+        ),
+        (
+            include_bytes!("../../dex-pools/tests/fixtures/curve-history/legacy-12.pb.gz").as_slice(),
+            pb::Protocol::PROTOCOL_PUMPFUN_BONDING_CURVE,
+            1,
+        ),
+        (
+            include_bytes!("../../dex-pools/tests/fixtures/curve-history/v2-33-252.pb.gz").as_slice(),
+            pb::Protocol::PROTOCOL_PUMPFUN_BONDING_CURVE,
+            1,
+        ),
+        (
+            include_bytes!("../../dex-pools/tests/fixtures/raydium-history/amm-v4-192670341.pb.gz").as_slice(),
+            pb::Protocol::PROTOCOL_RAYDIUM_AMM_V4,
+            1,
         ),
         (
             include_bytes!("../../dex-pools/fixtures/pump-current-461766718-selected.pb.gz").as_slice(),
@@ -96,6 +126,14 @@ fn committed_package_runs_one_no_vote_input_and_matches_native_creation_records(
         failed.transactions[0].meta.as_option_mut().unwrap().err = solana::TransactionError::default().into();
         assert!(SinkEntries::decode_from_slice(&run(&package, &failed).unwrap()).unwrap().entries.is_empty());
     }
+}
+
+#[test]
+fn committed_package_rejects_ambiguous_curve_arguments() {
+    let block = fixture(include_bytes!("../../dex-pools/tests/fixtures/curve-history/v2-35-252.pb.gz"));
+    let native = map_pool_entries_impl(&block).unwrap();
+    assert!(native.entries.is_empty());
+    assert_eq!(run(&package(), &block).unwrap(), native.encode_to_vec());
 }
 
 #[test]

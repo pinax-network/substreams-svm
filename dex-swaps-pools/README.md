@@ -21,6 +21,13 @@ independently of the legacy store: it neither reads `store_pools` nor consumes
 `map_pools`. Selecting only the Hosted Store output does not require the legacy
 store branch.
 
+Version 0.2.0 expands historical Pump AMM and Pump.fun curve coverage.
+It also accepts older transactions with every inner stack height absent
+when a complete runtime log proves all calls and their depths. This covers
+early Raydium initializations. The pool value and store keys are unchanged. A store that has already
+passed those slots needs a replay from the relevant creation history to
+pick up omitted pools. Verify the replay before changing consumers.
+
 ## Choose an output
 
 | Module | Use | Meaning |
@@ -73,7 +80,7 @@ Import the package and read `store_pools` from a consuming Substreams module:
 
 ```yaml
 imports:
-  dex_swaps_pools: ../spkg/dex-swaps-pools-v0.1.0.spkg
+  dex_swaps_pools: ../spkg/dex-swaps-pools-v0.2.0.spkg
 
 modules:
   - name: map_enriched_swaps
@@ -107,7 +114,7 @@ pool records in the map.
 - `if_not_exist: true`: the Hosted Store retains its first value for each key.
 - Empty results still emit `SinkEntries`, allowing ingestion to advance.
 
-1. Publish the reviewed `dex-swaps-pools-v0.1.0.spkg` at a public HTTPS URL or
+1. Publish the reviewed `dex-swaps-pools-v0.2.0.spkg` at a public HTTPS URL or
    the Substreams registry.
 2. In The Graph Market, choose **Hosted Store**, then **Substreams feed**.
 3. Select network `solana`, package `dex_swaps_pools`, output
@@ -141,7 +148,7 @@ See the [official Hosted Store guide](https://docs.substreams.dev/how-to-guides/
 ```sh
 cargo test --locked -p dex-pools -p dex-swaps-pools
 make -C dex-swaps-pools pack
-substreams info spkg/dex-swaps-pools-v0.1.0.spkg
+substreams info spkg/dex-swaps-pools-v0.2.0.spkg
 ```
 
 For a release, follow [`docs/releasing.md`](../docs/releasing.md), build the

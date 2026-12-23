@@ -19,5 +19,5 @@ prost = "0.14"
 sha2 = "0.10"
 solana-program = "2.3.0"
 substreams-solana-core = "=0.16.0"
-substreams-solana-idls = { git = "https://github.com/pinax-network/substreams-solana-idls", rev = "21ee7a6a65774f0025c5088935f4a5a3c70f9535" }
+substreams-solana-idls = { git = "https://github.com/pinax-network/substreams-solana-idls", rev = "a317a716a0db31e8bafcb7a55a50ededda42ace3" }
 

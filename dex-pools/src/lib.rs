@@ -4,6 +4,7 @@
 //! decoding exports return unverified candidates for other transport models.
 mod decode;
 mod initialization;
+mod pump_curve;
 
 pub use common::invocation::InstructionPosition;
 pub use decode::decode_pool_creation;
@@ -14,7 +15,10 @@ pub use substreams_solana_core::pb::sf::solana::r#type::v1::Block;
 use base64::Engine;
 use common::invocation::{self, InvocationOutcome};
 use std::{collections::BTreeMap, fmt};
-use substreams_solana_idls::{orca::whirlpool, pumpfun::amm};
+use substreams_solana_idls::{
+    orca::whirlpool,
+    pumpfun::{amm, bonding_curve},
+};
 
 spl_transfers::block_view_buffa!(fn view_block, solana::pb::sf::solana::r#type::v1);
 
@@ -188,7 +192,7 @@ pub fn project_with_limits(block: &Block, limits: Limits) -> Result<Projection, 
         }) {
             continue;
         }
-        let Some(trace) = invocation::prove(tx) else { continue };
+        let Some(trace) = invocation::prove_pool_creation(tx) else { continue };
         let instructions: BTreeMap<_, _> = invocation::instruction_positions(tx).into_iter().zip(tx.walk_instructions()).collect();
         let mut admit = |candidate: Candidate, instruction, evidence| -> Result<(), ProjectError> {
             if let Some(previous) = pools.get(&candidate.address) {
@@ -258,11 +262,12 @@ pub fn project_with_limits(block: &Block, limits: Limits) -> Result<Projection, 
                 admit(candidate, parent, EvidencePosition::Instruction(*position))?;
             }
         }
-        // Orca writes a PoolInitialized log in the initialization invocation.
+        // Bind Orca and historical Pump.fun logs to their precise emitter.
         let meta = tx.meta.as_option().expect("validated metadata");
+        let mut curve_logs = BTreeMap::new();
         for (index, line) in meta.log_messages.iter().enumerate() {
             let Some(encoded) = line.strip_prefix("Program data: ") else { continue };
-            // Our fixed-size creation events are well below this bound.
+            // Bound base64 work before decoding any untrusted event data.
             if encoded.len() > 4096 {
                 continue;
             }
@@ -271,13 +276,26 @@ pub fn project_with_limits(block: &Block, limits: Limits) -> Result<Projection, 
                 continue;
             }
             let Some(init) = instructions.get(&position) else { continue };
-            if init.program_id().0.as_slice() != whirlpool::PROGRAM_ID {
+            let program = init.program_id().0.as_slice();
+            if program != whirlpool::PROGRAM_ID && program != bonding_curve::PROGRAM_ID {
                 continue;
             }
             let Ok(data) = base64::engine::general_purpose::STANDARD.decode(encoded) else {
                 continue;
             };
-            if let Some(candidate) = decode::from_view(init, &data) {
+            if program == bonding_curve::PROGRAM_ID {
+                // Require a unique creation log per invocation. A second copy,
+                // even with different fields, makes attribution ambiguous.
+                if position.inner_instruction_index.is_none() && data.starts_with(&bonding_curve::events::CREATE) {
+                    curve_logs.entry(position).and_modify(|entry| *entry = None).or_insert(Some((index, data)));
+                }
+            } else if let Some(candidate) = decode::from_view(init, &data) {
+                admit(candidate, position, EvidencePosition::Log { log_index: index as u32 })?;
+            }
+        }
+        for (position, log) in curve_logs {
+            let Some((index, data)) = log else { continue };
+            if let Some(candidate) = pump_curve::from_log(tx, &trace, &instructions, position, &data) {
                 admit(candidate, position, EvidencePosition::Log { log_index: index as u32 })?;
             }
         }

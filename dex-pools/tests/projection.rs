@@ -359,20 +359,6 @@ fn pool_order_is_deterministic_and_transaction_index_refers_to_supplied_input() 
     );
 }
 #[test]
-fn legacy_pump_v1_is_explicitly_not_covered() {
-    let mut call = pump_call(50);
-    call.data = tagged(
-        "global:create_pool",
-        &pump::instructions::CreatePoolInstructionV1 {
-            index: 1,
-            base_amount_in: 10,
-            quote_amount_in: 20,
-        },
-    );
-    assert!(project(&block(vec![call])).unwrap().pools.is_empty());
-}
-
-#[test]
 fn orca_legacy_and_adaptive_initialization_use_their_own_layouts() {
     let mut legacy = orca_call(50);
     legacy.accounts = vec![
@@ -660,4 +646,74 @@ fn cashback_creation_requires_complete_successful_self_cpi_and_ancestry() {
     let mut trace = block(vec![cashback_pump_call(50)]);
     trace.transactions[0].meta.as_option_mut().unwrap().log_messages.push("Log truncated".into());
     assert!(project(&trace).unwrap().pools.is_empty());
+}
+
+// Complete synthetic historical layouts share the V3 fixture's prefix.
+// The decoder itself always receives the entire invocation and event.
+fn pump_layout(init_len: usize, event_len: usize) -> Call {
+    let mut call = current_pump_call(50);
+    call.data.truncate(init_len);
+    call.children[0].data.truncate(event_len);
+    call
+}
+
+#[test]
+fn pump_admits_only_observed_layout_pairs_and_preserves_provenance() {
+    let reference = project(&block(vec![pump_call(50)])).unwrap();
+    for init in [26, 58, 59, 60, 69, 70] {
+        for event in [309, 341, 342, 351, 352] {
+            let result = project(&block(vec![pump_layout(init, event)])).unwrap();
+            match (init, event) {
+                (26, 309) | (58, 341) | (59, 342 | 352) | (60, 342 | 352) | (70, 352) => {
+                    assert_eq!(result.pools, reference.pools, "layout {init}/{event}");
+                }
+                _ => assert!(result.pools.is_empty(), "layout {init}/{event}"),
+            }
+        }
+    }
+}
+
+const HISTORICAL_PUMP_LAYOUTS: [(usize, usize); 4] = [(26, 309), (59, 342), (59, 352), (60, 342)];
+
+#[test]
+fn historical_pump_checks_every_shared_argument_and_account() {
+    for (init, event) in HISTORICAL_PUMP_LAYOUTS {
+        // Index, input amounts, and (where present) coin creator and mode.
+        for offset in [8, 10, 18, 26, 58].into_iter().filter(|offset| *offset < init) {
+            let mut call = pump_layout(init, event);
+            call.data[offset] ^= 1;
+            assert!(project(&block(vec![call])).unwrap().pools.is_empty(), "layout {init}/{event}, offset {offset}");
+        }
+        for index in [0, 2, 3, 4, 5, 6, 7, 17] {
+            let mut call = pump_layout(init, event);
+            call.accounts[index] = [99; 32];
+            assert!(project(&block(vec![call])).unwrap().pools.is_empty(), "layout {init}/{event}, account {index}");
+        }
+    }
+}
+
+#[test]
+fn historical_pump_requires_a_successful_direct_self_cpi_and_complete_trace() {
+    for (init, event) in HISTORICAL_PUMP_LAYOUTS {
+        let mut call = pump_layout(init, event);
+        let sibling = call.children.remove(0);
+        let mut parent = Call::new([88; 32], vec![], vec![]);
+        parent.children.extend([call, sibling]);
+        assert!(project(&block(vec![parent])).unwrap().pools.is_empty());
+
+        let mut call = pump_layout(init, event);
+        call.children[0].failed = true;
+        assert!(project(&block(vec![call])).unwrap().pools.is_empty());
+
+        let mut parent = Call::new([88; 32], vec![], vec![]);
+        parent.failed = true;
+        parent.children.push(pump_layout(init, event));
+        let mut outer = Call::new([89; 32], vec![], vec![]);
+        outer.children.push(parent);
+        assert!(project(&block(vec![outer])).unwrap().pools.is_empty());
+
+        let mut trace = block(vec![pump_layout(init, event)]);
+        trace.transactions[0].meta.as_option_mut().unwrap().log_messages.push("Log truncated".into());
+        assert!(project(&trace).unwrap().pools.is_empty());
+    }
 }

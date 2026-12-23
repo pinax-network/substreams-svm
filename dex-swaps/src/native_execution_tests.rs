@@ -1563,3 +1563,6 @@ fn real_blocks_attribute_log_rows_without_changing_legacy_output() {
         .collect();
     assert_eq!(format!("{}\nunordered transactions={unordered_transactions}\n", summary.join("\n")), golden);
 }
+
+#[path = "meteora_daam_tests.rs"]
+mod meteora_daam_tests;
