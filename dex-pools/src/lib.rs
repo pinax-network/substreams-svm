@@ -9,6 +9,7 @@ mod initiator;
 mod orca_history;
 mod pump_curve;
 mod raydium_amm_v4;
+mod raydium_cpmm_v2;
 mod vault;
 
 pub use common::invocation::InstructionPosition;
@@ -245,7 +246,7 @@ pub fn project_with_limits(block: &Block, limits: Limits) -> Result<Projection, 
         } else {
             initialization::TokenAccounts::default()
         };
-        // Historical Whirlpool and AMM v4 need transaction context. Once an
+        // Whirlpool, historical AMM v4 and CPMM V2 need transaction context. Once an
         // instruction selects one of those paths, incomplete evidence must
         // never fall through to a context-free initializer.
         for (position, ix) in &instructions {
@@ -258,6 +259,8 @@ pub fn project_with_limits(block: &Block, limits: Limits) -> Result<Projection, 
             }
             let candidate = if ix.program_id().0.as_slice() == whirlpool::PROGRAM_ID {
                 orca_history::creation(block.slot, tx, &trace, &instructions, *position)
+            } else if raydium_cpmm_v2::recognizes(ix) {
+                raydium_cpmm_v2::creation(tx, &trace, &instructions, *position)
             } else if raydium_amm_v4::is_historical(ix) {
                 raydium_amm_v4::creation(block.slot, tx, &trace, &instructions, *position)
             } else {

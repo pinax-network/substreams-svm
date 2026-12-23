@@ -50,7 +50,7 @@ self-CPI with exactly the initializer’s event authority as its sole account.
 The supported byte lengths for instruction/event are 26/309, 58/341,
 59/342, 59/352, 60/342, 60/352 and 70/352. Check all shared fields. Neither a
 missing creator nor a fee or reward argument is inferred. See the
-[shared creation layouts](https://github.com/pinax-network/substreams-solana-idls/blob/883c678a7d86404034c82e704b46ebeb63ba2506/docs/pump-amm-creation.md).
+[shared creation layouts](https://github.com/pinax-network/substreams-solana-idls/blob/5fe48e81c80fbcaa4385c654e8da7c67e173dfa0/docs/pump-amm-creation.md).
 
 Orca Whirlpool normally requires a matching `PoolInitialized` log. For V1
 and V2 only, block projection can also prove an early creation through slot
@@ -221,3 +221,14 @@ Tests cover all listed instruction layouts, exact source provenance, failed
 transactions and caught ancestor failures, incomplete/forged logs, mismatched
 and wrong-parent events, duplicate/conflicting records, unknown variants,
 resource bounds, supplied-block index semantics and transport borrowing.
+
+
+### Raydium CPMM InitializeV2
+
+Use the [IDL V2 reader](https://github.com/pinax-network/substreams-solana-idls/blob/5fe48e81c80fbcaa4385c654e8da7c67e173dfa0/docs/pool-initialization.md#raydium-cpmm-initializev2)
+for the optional fee side and 19 accounts. The native projector qualifies
+top-level canonical SPL pairs with a writable signed creator, successful
+direct allocations, ordered vault initialization, checked deposits,
+LP minting and consistent opening balances. Token-2022 extensions,
+additional support accounts and alternative signed pool addresses remain
+outside this captured layout. A raw candidate alone cannot admit a pool.

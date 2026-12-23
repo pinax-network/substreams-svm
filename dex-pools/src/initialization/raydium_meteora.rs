@@ -152,6 +152,9 @@ fn raydium_clmm(ix: &InstructionView<'_>) -> Option<Candidate> {
 
 fn raydium_cpmm(ix: &InstructionView<'_>) -> Option<Candidate> {
     use cpmm::instructions::RaydiumCpmmInstruction;
+    if crate::raydium_cpmm_v2::recognizes(ix) {
+        return crate::raydium_cpmm_v2::unverified(ix);
+    }
     let (pool, mint_a, mint_b, vault_a, vault_b, program_a, program_b) = match cpmm::instructions::unpack(ix.data()).ok()? {
         RaydiumCpmmInstruction::Initialize(_) => {
             let a = cpmm::accounts::get_initialize_accounts(ix).ok()?;

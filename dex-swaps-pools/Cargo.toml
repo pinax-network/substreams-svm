@@ -2,7 +2,7 @@
 name = "dex-swaps-pools"
 description = "Legacy and Hosted Store adapters over the reusable Solana pool decoder"
 edition = { workspace = true }
-version = "0.2.0"
+version = "0.3.0"
 license = { workspace = true }
 
 [lib]

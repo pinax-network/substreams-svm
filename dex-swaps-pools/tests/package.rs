@@ -23,12 +23,22 @@ fn previously_released_package_is_unchanged() {
     );
 }
 
-fn package() -> Package {
+#[test]
+fn version_0_2_package_is_unchanged() {
     let package = Package::open(Path::new(env!("CARGO_MANIFEST_DIR")).join("../spkg/dex-swaps-pools-v0.2.0.spkg"));
     assert_eq!(package.sha256, "88910535efc143463222755f25f1d6377f077bd320307e6aca0b701e8405a033");
     assert_eq!(
         package.binary_of("map_pool_entries"),
         "63cf39e5370df0b95833ed06c747f7f8c59eb613b71186913d698889d4d1f46d"
+    );
+}
+
+fn package() -> Package {
+    let package = Package::open(Path::new(env!("CARGO_MANIFEST_DIR")).join("../spkg/dex-swaps-pools-v0.3.0.spkg"));
+    assert_eq!(package.sha256, "f5233ba63c59bb285a71f7fba42f6298f7d47600ee473a9cd249a6a510e02e56");
+    assert_eq!(
+        package.binary_of("map_pool_entries"),
+        "6f9a7c74b5273f1cfc440e185898f1bab08d65b968b7733a39a32eff1c5a199e"
     );
     package
 }
@@ -53,7 +63,7 @@ fn run(package: &Package, block: &Block) -> Result<Vec<u8>, String> {
 #[test]
 fn committed_package_runs_one_no_vote_input_and_matches_native_creation_records() {
     let package = package();
-    assert_eq!(package.meta[0], ("dex_swaps_pools".to_owned(), "v0.2.0".to_owned()));
+    assert_eq!(package.meta[0], ("dex_swaps_pools".to_owned(), "v0.3.0".to_owned()));
     assert_eq!(package.wiring("map_pool_entries", ""), "map_pool_entries <- [map map_pool_creations]");
     assert_eq!(
         package.wiring("map_pool_creations", ""),
@@ -61,6 +71,11 @@ fn committed_package_runs_one_no_vote_input_and_matches_native_creation_records(
     );
     assert_eq!(package.wiring("store_pools", ""), "store_pools <- [map map_pool_creations]");
     for (bytes, protocol, expected_count) in [
+        (
+            include_bytes!("../../dex-pools/tests/fixtures/raydium-cpmm-v2-481480850.pb.gz").as_slice(),
+            pb::Protocol::PROTOCOL_RAYDIUM_CPMM,
+            1,
+        ),
         (
             include_bytes!("../../dex-pools/fixtures/pump-v2-349999876-selected.pb.gz").as_slice(),
             pb::Protocol::PROTOCOL_PUMPFUN_AMM,

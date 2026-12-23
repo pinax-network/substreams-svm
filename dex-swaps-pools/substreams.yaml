@@ -1,7 +1,7 @@
 specVersion: v0.1.0
 package:
   name: dex_swaps_pools
-  version: v0.2.0
+  version: v0.3.0
   url: https://github.com/pinax-network/substreams-svm
   description: Verified DEX pool, market and bonding-curve identities for Hosted Store and legacy stores; see the coverage checklist for supported layouts.
   image: ../image.png

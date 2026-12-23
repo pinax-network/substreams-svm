@@ -623,7 +623,7 @@ dependencies = [
 
 [[package]]
 name = "dex-swaps-pools"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "borsh 1.5.7",
  "buffa",
@@ -3300,8 +3300,8 @@ dependencies = [
 
 [[package]]
 name = "substreams-solana-idls"
-version = "2.0.0"
-source = "git+https://github.com/pinax-network/substreams-solana-idls?rev=883c678a7d86404034c82e704b46ebeb63ba2506#883c678a7d86404034c82e704b46ebeb63ba2506"
+version = "2.1.0"
+source = "git+https://github.com/pinax-network/substreams-solana-idls?rev=5fe48e81c80fbcaa4385c654e8da7c67e173dfa0#5fe48e81c80fbcaa4385c654e8da7c67e173dfa0"
 dependencies = [
  "base64 0.22.1",
  "borsh 1.5.7",

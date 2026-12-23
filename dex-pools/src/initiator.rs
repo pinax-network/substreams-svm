@@ -68,6 +68,9 @@ pub(super) fn signed_role(tx: &ConfirmedTransaction, ix: &InstructionView<'_>, c
 
 fn raydium_cpmm(ix: &InstructionView<'_>) -> Option<Pubkey> {
     use cpmm::instructions::RaydiumCpmmInstruction::*;
+    if crate::raydium_cpmm_v2::recognizes(ix) {
+        return Some(cpmm::accounts::get_initialize_v2_accounts(ix).ok()?.creator);
+    }
     match cpmm::instructions::unpack(ix.data()).ok()? {
         Initialize(_) => Some(cpmm::accounts::get_initialize_accounts(ix).ok()?.creator),
         InitializeWithPermission(_) => Some(cpmm::accounts::get_initialize_with_permission_accounts(ix).ok()?.creator),
