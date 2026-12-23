@@ -34,11 +34,25 @@ Coverage currently includes 25 protocol families; it does **not** yet satisfy
 all advertised DEX protocols or every historical initialization layout.
 
 Pump AMM requires the creation instruction and a successful direct event
-self-CPI. The supported byte lengths for instruction/event are 26/309, 58/341,
+self-CPI with exactly the initializer’s event authority as its sole account.
+The supported byte lengths for instruction/event are 26/309, 58/341,
 59/342, 59/352, 60/342, 60/352 and 70/352. Check all shared fields. Neither a
 missing creator nor a fee or reward argument is inferred. See the
 [shared creation layouts](https://github.com/pinax-network/substreams-solana-idls/blob/a317a716a0db31e8bafcb7a55a50ededda42ace3/docs/pump-amm-creation.md).
-Orca's three initialization variants require a matching creation log.
+
+Orca Whirlpool normally requires a matching `PoolInitialized` log. For V1
+and V2 only, block projection can also prove an early creation through slot
+321,937,329, the last verified eventless example. This limit describes the
+observed coverage. The exact program upgrade slot is unknown. The
+[historical path](src/orca_history.rs) checks the pool, fee tier and V2
+token badge addresses, ordered mints, writable signers, funded pool and
+vault allocations, both token initializations and zero post-balances owned
+by the pool. All five operations must be direct children of the same
+successful initializer, even when it ran inside another program.
+The transaction must have a complete successful trace and no program data
+logs. Evidence is recorded as `Initialization`. Adaptive fees and later
+creations still require the event. See the [signed captures](tests/fixtures/orca-history/README.md)
+for a nested call, Token-2022 support and a rejected fee-tier conflict.
 
 Historical Pump.fun bonding curves with no creator argument or a 33-byte
 CreateV2 suffix require the matching outer instruction, signers, curve

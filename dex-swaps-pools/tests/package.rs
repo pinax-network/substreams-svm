@@ -25,10 +25,10 @@ fn previously_released_package_is_unchanged() {
 
 fn package() -> Package {
     let package = Package::open(Path::new(env!("CARGO_MANIFEST_DIR")).join("../spkg/dex-swaps-pools-v0.2.0.spkg"));
-    assert_eq!(package.sha256, "c2908517dbe6cd8b8171a868637f1c07d69a668c944d5ce1e7e6188dfb159483");
+    assert_eq!(package.sha256, "3bf371d6dce43a871d9beb039ca10d09ab97a1a97fe4295da6ffc36c6bbb1dd4");
     assert_eq!(
         package.binary_of("map_pool_entries"),
-        "161a7e4f3c3f70a4eea64d20ca339c25275685d2fc6a8ae822ec56fc524c11cf"
+        "63cf39e5370df0b95833ed06c747f7f8c59eb613b71186913d698889d4d1f46d"
     );
     package
 }
@@ -92,6 +92,21 @@ fn committed_package_runs_one_no_vote_input_and_matches_native_creation_records(
             1,
         ),
         (
+            include_bytes!("../../dex-pools/tests/fixtures/orca-history/v1-128298539.pb.gz").as_slice(),
+            pb::Protocol::PROTOCOL_ORCA_WHIRLPOOL,
+            1,
+        ),
+        (
+            include_bytes!("../../dex-pools/tests/fixtures/orca-history/v2-268556215.pb.gz").as_slice(),
+            pb::Protocol::PROTOCOL_ORCA_WHIRLPOOL,
+            1,
+        ),
+        (
+            include_bytes!("../../dex-pools/tests/fixtures/orca-history/v2-nested-312187251.pb.gz").as_slice(),
+            pb::Protocol::PROTOCOL_ORCA_WHIRLPOOL,
+            1,
+        ),
+        (
             include_bytes!("../../dex-pools/fixtures/orca-v2-461667419-selected.pb.gz").as_slice(),
             pb::Protocol::PROTOCOL_ORCA_WHIRLPOOL,
             1,
@@ -129,11 +144,17 @@ fn committed_package_runs_one_no_vote_input_and_matches_native_creation_records(
 }
 
 #[test]
-fn committed_package_rejects_ambiguous_curve_arguments() {
-    let block = fixture(include_bytes!("../../dex-pools/tests/fixtures/curve-history/v2-35-252.pb.gz"));
-    let native = map_pool_entries_impl(&block).unwrap();
-    assert!(native.entries.is_empty());
-    assert_eq!(run(&package(), &block).unwrap(), native.encode_to_vec());
+fn committed_package_rejects_ambiguous_curve_arguments_and_conflicting_whirlpool_tiers() {
+    let package = package();
+    for bytes in [
+        include_bytes!("../../dex-pools/tests/fixtures/curve-history/v2-35-252.pb.gz").as_slice(),
+        include_bytes!("../../dex-pools/tests/fixtures/orca-history/v1-tier-conflict-222646620.pb.gz").as_slice(),
+    ] {
+        let block = fixture(bytes);
+        let native = map_pool_entries_impl(&block).unwrap();
+        assert!(native.entries.is_empty());
+        assert_eq!(run(&package, &block).unwrap(), native.encode_to_vec());
+    }
 }
 
 #[test]

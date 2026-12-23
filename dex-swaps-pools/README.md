@@ -21,7 +21,11 @@ independently of the legacy store: it neither reads `store_pools` nor consumes
 `map_pools`. Selecting only the Hosted Store output does not require the legacy
 store branch.
 
-Version 0.2.0 expands historical Pump AMM and Pump.fun curve coverage.
+Version 0.2.0 expands historical Pump AMM, Pump.fun curve and Orca Whirlpool
+coverage. Pump AMM checks the event authority on the direct self-CPI.
+[Historical Whirlpool V1 and V2](../dex-pools/README.md#admission-and-coverage)
+can use the initializer and both newly allocated vaults through slot
+321,937,329 when no event was emitted.
 It also accepts older transactions with every inner stack height absent
 when a complete runtime log proves all calls and their depths. This covers
 early Raydium initializations. The pool value and store keys are unchanged. A store that has already

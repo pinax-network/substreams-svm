@@ -676,6 +676,20 @@ fn pump_admits_only_observed_layout_pairs_and_preserves_provenance() {
 const HISTORICAL_PUMP_LAYOUTS: [(usize, usize); 4] = [(26, 309), (59, 342), (59, 352), (60, 342)];
 
 #[test]
+fn pump_creation_self_cpi_requires_only_the_initializers_event_authority() {
+    for (init, event) in HISTORICAL_PUMP_LAYOUTS.into_iter().chain([(58, 341), (60, 352), (70, 352)]) {
+        for accounts in [vec![], vec![[99; 32]], vec![[17; 32], [99; 32]]] {
+            let mut call = pump_layout(init, event);
+            call.children[0].accounts = accounts;
+            assert!(project(&block(vec![call])).unwrap().pools.is_empty(), "layout {init}/{event}");
+        }
+        let mut call = pump_layout(init, event);
+        call.accounts[16] = [99; 32];
+        assert!(project(&block(vec![call])).unwrap().pools.is_empty(), "layout {init}/{event}");
+    }
+}
+
+#[test]
 fn historical_pump_checks_every_shared_argument_and_account() {
     for (init, event) in HISTORICAL_PUMP_LAYOUTS {
         // Index, input amounts, and (where present) coin creator and mode.

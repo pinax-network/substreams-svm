@@ -407,6 +407,7 @@ dependencies = [
  "base64 0.22.1",
  "buffa",
  "common",
+ "solana-program",
  "spl-transfers",
  "substreams-solana-core",
  "substreams-solana-idls",
