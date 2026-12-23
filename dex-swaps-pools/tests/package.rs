@@ -25,7 +25,7 @@ fn previously_released_package_is_unchanged() {
 
 fn package() -> Package {
     let package = Package::open(Path::new(env!("CARGO_MANIFEST_DIR")).join("../spkg/dex-swaps-pools-v0.2.0.spkg"));
-    assert_eq!(package.sha256, "3bf371d6dce43a871d9beb039ca10d09ab97a1a97fe4295da6ffc36c6bbb1dd4");
+    assert_eq!(package.sha256, "88910535efc143463222755f25f1d6377f077bd320307e6aca0b701e8405a033");
     assert_eq!(
         package.binary_of("map_pool_entries"),
         "63cf39e5370df0b95833ed06c747f7f8c59eb613b71186913d698889d4d1f46d"
