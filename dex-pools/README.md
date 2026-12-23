@@ -38,7 +38,7 @@ self-CPI with exactly the initializer’s event authority as its sole account.
 The supported byte lengths for instruction/event are 26/309, 58/341,
 59/342, 59/352, 60/342, 60/352 and 70/352. Check all shared fields. Neither a
 missing creator nor a fee or reward argument is inferred. See the
-[shared creation layouts](https://github.com/pinax-network/substreams-solana-idls/blob/8faee12889d0e50b6aeeeeb2f8fc860dcdc646e8/docs/pump-amm-creation.md).
+[shared creation layouts](https://github.com/pinax-network/substreams-solana-idls/blob/883c678a7d86404034c82e704b46ebeb63ba2506/docs/pump-amm-creation.md).
 
 Orca Whirlpool normally requires a matching `PoolInitialized` log. For V1
 and V2 only, block projection can also prove an early creation through slot
@@ -78,6 +78,22 @@ also be a truncated modern instruction. Check the pool co-signature or
 allocation, LP issuance, ordered SPL mint and balance evidence, the Serum
 operations and a complete execution trace together. The standalone
 initializer API cannot prove these short historical calls.
+
+[Historical CLMM and DLMM](src/clmm_dlmm.rs) run only when the ordinary
+initializer misses. They require a successful top-level call with static
+legacy keys, matched signers, direct account allocations and two initialized
+vaults with the correct mints, owner, token programs and zero opening balances.
+The [signed captures](tests/clmm_dlmm.rs) also test rejection of contradictory
+and missing evidence.
+
+- Raydium CLMM's 11-account constructor requires the signed observation
+  allocation immediately before it and one matching `PoolCreatedEvent` in
+  its own logs. Record the log position and the original mint order.
+- Meteora DLMM's pre-preset, permissioned and padded customizable layouts
+  require a final direct `LbPairCreate` self-CPI from the same initializer.
+  Record the inner position. Verify the additional base signer for permissioned
+  pairs and the immutable-owner setup when the X reserve uses Token-2022.
+  Only the captured flag and zero-suffix shapes qualify. Keep X/Y order.
 
 Other covered protocols expose identity through shared
 IDL initialization account decoders. Those records require the exact successful

@@ -2,11 +2,13 @@
 //! [`project`] admits typed initialization identity, optionally enriched by a
 //! matching event, only after proving successful invocation ancestry. Raw
 //! decoding exports return unverified candidates for other transport models.
+mod clmm_dlmm;
 mod decode;
 mod initialization;
 mod orca_history;
 mod pump_curve;
 mod raydium_amm_v4;
+mod vault;
 
 pub use common::invocation::InstructionPosition;
 pub use decode::decode_pool_creation;
@@ -251,6 +253,10 @@ pub fn project_with_limits(block: &Block, limits: Limits) -> Result<Projection, 
             };
             if let Some(candidate) = candidate {
                 admit(candidate, *position, EvidencePosition::Initialization)?;
+            } else if let Some((candidate, evidence)) = clmm_dlmm::creation(tx, &trace, &instructions, *position) {
+                // The historical readers additionally require the original
+                // creation log or direct event CPI, never the initializer alone.
+                admit(candidate, *position, evidence)?;
             }
         }
         // Pump emits Anchor event self-CPIs. Only the actual immediate parent

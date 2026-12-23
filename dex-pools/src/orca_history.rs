@@ -7,6 +7,7 @@ use crate::{
         block_view::InstructionView,
         pb::sf::solana::r#type::v1::{ConfirmedTransaction, TransactionStatusMeta},
     },
+    vault::{allocation, Vault},
     Candidate, InstructionPosition, Protocol, Token,
 };
 use common::invocation::{InvocationOutcome, Trace};
@@ -104,70 +105,20 @@ fn parse(ix: &InstructionView<'_>) -> Option<Init> {
     Some(init)
 }
 
-fn keys_match(ix: &InstructionView<'_>, expected: &[Pubkey]) -> bool {
-    ix.accounts().iter().map(|key| key.0.as_slice()).eq(expected.iter().map(|key| key.as_ref()))
-}
-
-fn allocation(ix: &InstructionView<'_>, payer: Pubkey, key: Pubkey, owner: Pubkey, index: usize, meta: &TransactionStatusMeta) -> Option<u64> {
-    let bytes = ix.data().as_slice();
-    // Direct System CreateAccount. Corroborate funding and account ownership
-    // independently from the pool arguments and SPL balances.
-    if ix.program_id().0.as_slice() != SYSTEM.as_ref()
-        || !keys_match(ix, &[payer, key])
-        || bytes.len() != 52
-        || bytes[..4] != [0; 4]
-        || bytes[20..] != owner.to_bytes()
-        || *meta.pre_balances.get(index)? != 0
-        || *meta.post_balances.get(index)? == 0
-        || bytes[4..12] != meta.post_balances[index].to_le_bytes()
-    {
-        return None;
-    }
-    Some(u64::from_le_bytes(bytes[12..20].try_into().ok()?))
-}
-
 impl Init {
     fn token(&self, side: usize, index: usize, create: &InstructionView<'_>, initialize: &InstructionView<'_>, meta: &TransactionStatusMeta) -> Option<Token> {
         let (vault, mint, program) = (self.vaults[side], self.mints[side], self.programs[side]);
         let space = allocation(create, self.funder, vault, program, index, meta)?;
-        if !matches!((program.to_bytes(), space), (token::PROGRAM_ID, 165) | (token_2022::PROGRAM_ID, 165 | 183))
-            || initialize.program_id().0.as_slice() != program.as_ref()
-        {
+        if !matches!((program.to_bytes(), space), (token::PROGRAM_ID, 165) | (token_2022::PROGRAM_ID, 165 | 183)) {
             return None;
         }
-        let data = initialize.data().as_slice();
-        let original = data == [token::instructions::INITIALIZE_ACCOUNT];
-        if original {
-            if program.to_bytes() != token::PROGRAM_ID || !keys_match(initialize, &[vault, mint, self.pool, rent::ID]) {
-                return None;
-            }
-        } else if data.strip_prefix(&[token::instructions::INITIALIZE_ACCOUNT3]) != Some(self.pool.as_ref()) || !keys_match(initialize, &[vault, mint]) {
-            return None;
+        Vault {
+            pool: self.pool,
+            mint,
+            vault,
+            program,
         }
-
-        if meta.pre_token_balances.iter().any(|balance| balance.account_index as usize == index) {
-            return None;
-        }
-        let mut post = meta.post_token_balances.iter().filter(|balance| balance.account_index as usize == index);
-        let balance = post.next()?;
-        let amount = balance.ui_token_amount.as_option()?;
-        // Early SPL metadata omitted program_id. Both the allocation owner and
-        // the direct InitializeAccount must still prove the token program.
-        if post.next().is_some()
-            || amount.amount != "0"
-            || balance.mint != mint.to_string()
-            || balance.owner != self.pool.to_string()
-            || !(balance.program_id == program.to_string() || (original && balance.program_id.is_empty()))
-        {
-            return None;
-        }
-        Some(Token {
-            is_native: false,
-            mint: mint.to_bytes(),
-            vault: Some(vault.to_bytes()),
-            token_program: Some(program.to_bytes()),
-            decimals: Some(u8::try_from(amount.decimals).ok()?),
-        })
+        .opening(index, initialize, meta, true)
     }
 }
 
