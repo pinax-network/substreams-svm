@@ -26,6 +26,18 @@ There is no `substreams` runtime dependency. Results are plain native structs,
 without store, RPC, or output protobuf types. Block protobuf decoding and its
 memory budget remain the caller's responsibility.
 
+`Creation.initiator` is the optional account in a signed, top-level creation
+role. The projector checks the corresponding message key and a nonempty
+signature after admitting the initializer. It uses Pump.fun's creation user,
+Pump AMM's pool creator, Raydium CLMM and CPMM creators, modern AMM v4's
+user wallet, Launchpad and Meteora DAMM v2 creators, and Byreal and
+PancakeSwap pool creators. This describes the initiating account. Asset
+ownership, fee recipients and economic beneficiaries require separate evidence.
+A fee payer or funder alone, a CPI, an unsigned role or an unsupported role
+leaves this field absent. Signatures rely on finalized source validation.
+Native Rust callers constructing a `Creation` must now supply `initiator`.
+The Substreams store protobuf and its entries remain unchanged.
+
 ## Admission and coverage
 
 The [coverage checklist](../docs/pool-decoder-coverage.md) lists every advertised
@@ -38,7 +50,7 @@ self-CPI with exactly the initializer’s event authority as its sole account.
 The supported byte lengths for instruction/event are 26/309, 58/341,
 59/342, 59/352, 60/342, 60/352 and 70/352. Check all shared fields. Neither a
 missing creator nor a fee or reward argument is inferred. See the
-[shared creation layouts](https://github.com/pinax-network/substreams-solana-idls/blob/a317a716a0db31e8bafcb7a55a50ededda42ace3/docs/pump-amm-creation.md).
+[shared creation layouts](https://github.com/pinax-network/substreams-solana-idls/blob/5fe48e81c80fbcaa4385c654e8da7c67e173dfa0/docs/pump-amm-creation.md).
 
 Orca Whirlpool normally requires a matching `PoolInitialized` log. For V1
 and V2 only, block projection can also prove an early creation through slot
@@ -61,6 +73,39 @@ authority must also have the exact matching self-CPI. The log index is
 preserved as evidence. These formats are available only through block
 projection. A short instruction alone is ambiguous. The 35-byte suffix and
 the 69/351 AMM layout remain unsupported.
+
+Meteora Dynamic AMM v1 uses the shared initializer reader to distinguish
+early deposits, pre-metadata accounts and current layouts. Preserve A/B
+mint order. A permissioned pool created without a deposit has no known
+custody accounts. Raydium Launchpad also accepts a Token-2022 initializer
+with the exact ten-byte zero reservation for an absent transfer fee.
+The initializer must still have committed successfully.
+
+[Early Raydium AMM v4](src/raydium_amm_v4.rs) is available only through
+block projection. Reviewed mainnet captures span slots 70,693,307 through
+109,400,429. This range bounds the fallback and does not identify program
+upgrade slots. The shared reader distinguishes 108-byte signed initializers
+and two-byte layouts with paired or inline Serum setup. A two-byte call can
+also be a truncated modern instruction. Check the pool co-signature or
+allocation, LP issuance, ordered SPL mint and balance evidence, the Serum
+operations and a complete execution trace together. The standalone
+initializer API cannot prove these short historical calls.
+
+[Historical CLMM and DLMM](src/clmm_dlmm.rs) run only when the ordinary
+initializer misses. They require a successful top-level call with static
+legacy keys, matched signers, direct account allocations and two initialized
+vaults with the correct mints, owner, token programs and zero opening balances.
+The [signed captures](tests/clmm_dlmm.rs) also test rejection of contradictory
+and missing evidence.
+
+- Raydium CLMM's 11-account constructor requires the signed observation
+  allocation immediately before it and one matching `PoolCreatedEvent` in
+  its own logs. Record the log position and the original mint order.
+- Meteora DLMM's pre-preset, permissioned and padded customizable layouts
+  require a final direct `LbPairCreate` self-CPI from the same initializer.
+  Record the inner position. Verify the additional base signer for permissioned
+  pairs and the immutable-owner setup when the X reserve uses Token-2022.
+  Only the captured flag and zero-suffix shapes qualify. Keep X/Y order.
 
 Other covered protocols expose identity through shared
 IDL initialization account decoders. Those records require the exact successful
@@ -176,3 +221,14 @@ Tests cover all listed instruction layouts, exact source provenance, failed
 transactions and caught ancestor failures, incomplete/forged logs, mismatched
 and wrong-parent events, duplicate/conflicting records, unknown variants,
 resource bounds, supplied-block index semantics and transport borrowing.
+
+
+### Raydium CPMM InitializeV2
+
+Use the [IDL V2 reader](https://github.com/pinax-network/substreams-solana-idls/blob/5fe48e81c80fbcaa4385c654e8da7c67e173dfa0/docs/pool-initialization.md#raydium-cpmm-initializev2)
+for the optional fee side and 19 accounts. The native projector qualifies
+top-level canonical SPL pairs with a writable signed creator, successful
+direct allocations, ordered vault initialization, checked deposits,
+LP minting and consistent opening balances. Token-2022 extensions,
+additional support accounts and alternative signed pool addresses remain
+outside this captured layout. A raw candidate alone cannot admit a pool.

@@ -2,10 +2,15 @@
 //! [`project`] admits typed initialization identity, optionally enriched by a
 //! matching event, only after proving successful invocation ancestry. Raw
 //! decoding exports return unverified candidates for other transport models.
+mod clmm_dlmm;
 mod decode;
 mod initialization;
+mod initiator;
 mod orca_history;
 mod pump_curve;
+mod raydium_amm_v4;
+mod raydium_cpmm_v2;
+mod vault;
 
 pub use common::invocation::InstructionPosition;
 pub use decode::decode_pool_creation;
@@ -101,6 +106,9 @@ pub struct Creation {
     pub signature: [u8; 64],
     pub instruction: InstructionPosition,
     pub evidence: EvidencePosition,
+    /// Signed creation role from a proved top-level initializer. This is
+    /// optional caller attribution, independent of beneficial ownership.
+    pub initiator: Option<[u8; 32]>,
 }
 
 /// A creation admitted by [`project`] after complete structural and invocation
@@ -195,7 +203,7 @@ pub fn project_with_limits(block: &Block, limits: Limits) -> Result<Projection, 
         }
         let Some(trace) = invocation::prove_pool_creation(tx) else { continue };
         let instructions: BTreeMap<_, _> = invocation::instruction_positions(tx).into_iter().zip(tx.walk_instructions()).collect();
-        let mut admit = |candidate: Candidate, instruction, evidence| -> Result<(), ProjectError> {
+        let mut admit = |candidate: Candidate, instruction: InstructionPosition, evidence| -> Result<(), ProjectError> {
             if let Some(previous) = pools.get(&candidate.address) {
                 if previous.protocol != candidate.protocol || previous.program_id != candidate.program_id || previous.tokens != candidate.tokens {
                     return Err(ProjectError::ConflictingPool { address: candidate.address });
@@ -205,6 +213,13 @@ pub fn project_with_limits(block: &Block, limits: Limits) -> Result<Projection, 
             if pools.len() >= limits.max_pools {
                 return Err(ProjectError::Capacity);
             }
+            let initiator = if instruction.inner_instruction_index.is_none() {
+                instructions
+                    .get(&instruction)
+                    .and_then(|ix| initiator::signed_role(tx, ix, &candidate, evidence))
+            } else {
+                None
+            };
             let pool = Pool {
                 protocol: candidate.protocol,
                 address: candidate.address,
@@ -217,6 +232,7 @@ pub fn project_with_limits(block: &Block, limits: Limits) -> Result<Projection, 
                     signature: tx.hash().try_into().expect("validated signature"),
                     instruction,
                     evidence,
+                    initiator,
                 },
             };
             pools.insert(pool.address, pool);
@@ -230,9 +246,9 @@ pub fn project_with_limits(block: &Block, limits: Limits) -> Result<Projection, 
         } else {
             initialization::TokenAccounts::default()
         };
-        // Other venues expose complete identity in their typed initialization
-        // accounts. Admission requires that initialization and every ancestor
-        // committed; no creation event or token decimals are invented.
+        // Whirlpool, historical AMM v4 and CPMM V2 need transaction context. Once an
+        // instruction selects one of those paths, incomplete evidence must
+        // never fall through to a context-free initializer.
         for (position, ix) in &instructions {
             if !trace
                 .evidence
@@ -243,11 +259,19 @@ pub fn project_with_limits(block: &Block, limits: Limits) -> Result<Projection, 
             }
             let candidate = if ix.program_id().0.as_slice() == whirlpool::PROGRAM_ID {
                 orca_history::creation(block.slot, tx, &trace, &instructions, *position)
+            } else if raydium_cpmm_v2::recognizes(ix) {
+                raydium_cpmm_v2::creation(tx, &trace, &instructions, *position)
+            } else if raydium_amm_v4::is_historical(ix) {
+                raydium_amm_v4::creation(block.slot, tx, &trace, &instructions, *position)
             } else {
                 initialization::from_view_with_tokens(ix, &token_accounts)
             };
             if let Some(candidate) = candidate {
                 admit(candidate, *position, EvidencePosition::Initialization)?;
+            } else if let Some((candidate, evidence)) = clmm_dlmm::creation(tx, &trace, &instructions, *position) {
+                // The historical readers additionally require the original
+                // creation log or direct event CPI, never the initializer alone.
+                admit(candidate, *position, evidence)?;
             }
         }
         // Pump emits Anchor event self-CPIs. Only the actual immediate parent

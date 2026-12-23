@@ -562,6 +562,27 @@ fn typed_initializers_preserve_all_ten_variant_identities_and_token_order() {
 }
 
 #[test]
+fn launchpad_reserved_fee_bytes_preserve_identity_and_require_execution() {
+    let mut fixture = launchpad_fixture(2);
+    let expected = candidate(&fixture).unwrap();
+    // Switch the final Borsh Some(u16, u64) to the captured padded None.
+    let start = fixture.data.len() - 11;
+    assert_eq!(fixture.data[start], 1);
+    fixture.data[start..].fill(0);
+    let mut input = block(std::slice::from_ref(&fixture));
+    let pools = project(&input).unwrap().pools;
+    assert_eq!(pools.len(), 1);
+    assert_eq!(pools[0].address, expected.address);
+    assert_eq!(pools[0].tokens, expected.tokens);
+    assert_eq!(pools[0].creation.evidence, EvidencePosition::Initialization);
+
+    input.transactions[0].meta.as_option_mut().unwrap().log_messages.pop();
+    assert!(project(&input).unwrap().pools.is_empty());
+    *fixture.data.last_mut().unwrap() = 1;
+    assert!(candidate(&fixture).is_none());
+}
+
+#[test]
 fn whole_block_projection_retains_every_variant_and_requires_committed_trace() {
     let fixtures = fixtures();
     let input = block(&fixtures);

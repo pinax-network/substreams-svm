@@ -29,6 +29,7 @@ fn projection() -> Projection {
                 },
             ],
             creation: Creation {
+                initiator: None,
                 slot: 350_000_026,
                 blockhash: "test-block".into(),
                 transaction_index: 7,

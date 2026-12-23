@@ -75,6 +75,11 @@ fn fixture(
         .map(|(i, name)| match *name {
             "tokenProgram" | "token_program" | "token_program_0" | "token_0_program" | "token_program_x" | "token_a_program" => token::PROGRAM_ID,
             "token_program_1" | "token_1_program" | "token_program_y" | "token_b_program" | "token_2022_program" => token_2022::PROGRAM_ID,
+            "rent" if program == amm::PROGRAM_ID => solana_program::sysvar::rent::ID.to_bytes(),
+            "metadataProgram" if program == amm::PROGRAM_ID => solana_program::pubkey!("metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s").to_bytes(),
+            "vaultProgram" if program == amm::PROGRAM_ID => solana_program::pubkey!("24Uqj9JCLxUeoC3hGfh5W3s9FM9uCHDS2SG3LYwBpyTi").to_bytes(),
+            "associatedTokenProgram" if program == amm::PROGRAM_ID => solana_program::pubkey!("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL").to_bytes(),
+            "systemProgram" if program == amm::PROGRAM_ID => [0; 32],
             "program" => program,
             _ => [i as u8 + 10; 32],
         })
@@ -412,5 +417,43 @@ fn all_initializers_require_success_and_expose_honest_initialization_evidence() 
             .log_messages
             .push("Log truncated".into());
         assert!(project(&truncated).unwrap().pools.is_empty(), "{} truncated trace", f.name);
+    }
+}
+
+#[test]
+fn signed_initializer_role_is_independent_of_the_sponsor() {
+    for f in fixtures() {
+        let mut raw = block(&f);
+        assert_eq!(project(&raw).unwrap().pools[0].creation.initiator, None, "{} unsigned", f.name);
+        let Some(role) = f
+            .roles
+            .iter()
+            .position(|name| matches!(*name, "creator" | "pool_creator" | "userWallet"))
+            .or_else(|| f.roles.iter().position(|name| matches!(*name, "payer" | "funder")))
+        else {
+            continue;
+        };
+        let key = f.accounts[role];
+        let expected = (!matches!(f.roles[role], "payer" | "funder")).then_some(key);
+        // Keep the original sponsor and every instruction account. Move the
+        // subject into the second required signature position.
+        let tx = raw.transactions[0].transaction.as_option_mut().unwrap();
+        let msg = tx.message.as_option_mut().unwrap();
+        let ix = &mut msg.instructions[0];
+        let original = ix.accounts[role];
+        msg.account_keys.swap(1, original as usize);
+        ix.program_id_index = original.into();
+        for index in &mut ix.accounts {
+            if *index == original {
+                *index = 1;
+            } else if *index == 1 {
+                *index = original;
+            }
+        }
+        msg.header.as_option_mut().unwrap().num_required_signatures = 2;
+        tx.signatures.push(vec![8; 64]);
+        assert_eq!(project(&raw).unwrap().pools[0].creation.initiator, expected, "{} co-signed", f.name);
+        raw.transactions[0].transaction.as_option_mut().unwrap().signatures[1].fill(0);
+        assert_eq!(project(&raw).unwrap().pools[0].creation.initiator, None, "{} empty signature", f.name);
     }
 }

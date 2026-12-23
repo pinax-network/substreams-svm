@@ -21,6 +21,13 @@ independently of the legacy store: it neither reads `store_pools` nor consumes
 `map_pools`. Selecting only the Hosted Store output does not require the legacy
 store branch.
 
+Version 0.3.0 adds historical Meteora AMM v1, DLMM, Raydium AMM v4,
+Launchpad and CLMM creation layouts. Raydium CPMM `InitializeV2` requires
+a verified direct creation, checked deposits and both vault balances. The
+native projector also identifies signed creation roles when proven. The
+store wire schema stays unchanged. Build a fresh store over earlier blocks
+to pick up newly supported origins. An existing store retains its first value.
+
 Version 0.2.0 expands historical Pump AMM, Pump.fun curve and Orca Whirlpool
 coverage. Pump AMM checks the event authority on the direct self-CPI.
 [Historical Whirlpool V1 and V2](../dex-pools/README.md#admission-and-coverage)
@@ -84,7 +91,7 @@ Import the package and read `store_pools` from a consuming Substreams module:
 
 ```yaml
 imports:
-  dex_swaps_pools: ../spkg/dex-swaps-pools-v0.2.0.spkg
+  dex_swaps_pools: ../spkg/dex-swaps-pools-v0.3.0.spkg
 
 modules:
   - name: map_enriched_swaps
@@ -118,7 +125,7 @@ pool records in the map.
 - `if_not_exist: true`: the Hosted Store retains its first value for each key.
 - Empty results still emit `SinkEntries`, allowing ingestion to advance.
 
-1. Publish the reviewed `dex-swaps-pools-v0.2.0.spkg` at a public HTTPS URL or
+1. Publish the reviewed `dex-swaps-pools-v0.3.0.spkg` at a public HTTPS URL or
    the Substreams registry.
 2. In The Graph Market, choose **Hosted Store**, then **Substreams feed**.
 3. Select network `solana`, package `dex_swaps_pools`, output
@@ -152,7 +159,7 @@ See the [official Hosted Store guide](https://docs.substreams.dev/how-to-guides/
 ```sh
 cargo test --locked -p dex-pools -p dex-swaps-pools
 make -C dex-swaps-pools pack
-substreams info spkg/dex-swaps-pools-v0.2.0.spkg
+substreams info spkg/dex-swaps-pools-v0.3.0.spkg
 ```
 
 For a release, follow [`docs/releasing.md`](../docs/releasing.md), build the
