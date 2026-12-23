@@ -75,6 +75,11 @@ fn fixture(
         .map(|(i, name)| match *name {
             "tokenProgram" | "token_program" | "token_program_0" | "token_0_program" | "token_program_x" | "token_a_program" => token::PROGRAM_ID,
             "token_program_1" | "token_1_program" | "token_program_y" | "token_b_program" | "token_2022_program" => token_2022::PROGRAM_ID,
+            "rent" if program == amm::PROGRAM_ID => solana_program::sysvar::rent::ID.to_bytes(),
+            "metadataProgram" if program == amm::PROGRAM_ID => solana_program::pubkey!("metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s").to_bytes(),
+            "vaultProgram" if program == amm::PROGRAM_ID => solana_program::pubkey!("24Uqj9JCLxUeoC3hGfh5W3s9FM9uCHDS2SG3LYwBpyTi").to_bytes(),
+            "associatedTokenProgram" if program == amm::PROGRAM_ID => solana_program::pubkey!("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL").to_bytes(),
+            "systemProgram" if program == amm::PROGRAM_ID => [0; 32],
             "program" => program,
             _ => [i as u8 + 10; 32],
         })

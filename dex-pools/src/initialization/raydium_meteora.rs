@@ -191,78 +191,15 @@ fn raydium_cpmm(ix: &InstructionView<'_>) -> Option<Candidate> {
 }
 
 fn meteora_amm(ix: &InstructionView<'_>) -> Option<Candidate> {
-    use amm::instructions::AmmInstruction;
-    let (pool, mint_a, mint_b, vault_a, vault_b, program) = match amm::instructions::unpack(ix.data()).ok()? {
-        AmmInstruction::InitializePermissionedPool(_) => {
-            let a = amm::accounts::get_initialize_permissioned_pool_accounts(ix).ok()?;
-            // a_vault/b_vault are vault-program state accounts, not token
-            // custody accounts. This initializer does not supply token vaults.
-            (a.pool, a.token_a_mint, a.token_b_mint, None, None, a.token_program)
-        }
-        AmmInstruction::InitializePermissionlessPool(_) => {
-            let a = amm::accounts::get_initialize_permissionless_pool_accounts(ix).ok()?;
-            (
-                a.pool,
-                a.token_a_mint,
-                a.token_b_mint,
-                Some(a.a_token_vault),
-                Some(a.b_token_vault),
-                a.token_program,
-            )
-        }
-        AmmInstruction::InitializePermissionlessPoolWithFeeTier(_) => {
-            let a = amm::accounts::get_initialize_permissionless_pool_with_fee_tier_accounts(ix).ok()?;
-            (
-                a.pool,
-                a.token_a_mint,
-                a.token_b_mint,
-                Some(a.a_token_vault),
-                Some(a.b_token_vault),
-                a.token_program,
-            )
-        }
-        AmmInstruction::InitializePermissionlessConstantProductPoolWithConfig(_) => {
-            let a = amm::accounts::get_initialize_permissionless_constant_product_pool_with_config_accounts(ix).ok()?;
-            (
-                a.pool,
-                a.token_a_mint,
-                a.token_b_mint,
-                Some(a.a_token_vault),
-                Some(a.b_token_vault),
-                a.token_program,
-            )
-        }
-        AmmInstruction::InitializePermissionlessConstantProductPoolWithConfig2(_) => {
-            let a = amm::accounts::get_initialize_permissionless_constant_product_pool_with_config2_accounts(ix).ok()?;
-            (
-                a.pool,
-                a.token_a_mint,
-                a.token_b_mint,
-                Some(a.a_token_vault),
-                Some(a.b_token_vault),
-                a.token_program,
-            )
-        }
-        AmmInstruction::InitializeCustomizablePermissionlessConstantProductPool(_) => {
-            let a = amm::accounts::get_initialize_customizable_permissionless_constant_product_pool_accounts(ix).ok()?;
-            (
-                a.pool,
-                a.token_a_mint,
-                a.token_b_mint,
-                Some(a.a_token_vault),
-                Some(a.b_token_vault),
-                a.token_program,
-            )
-        }
-        _ => return None,
-    };
+    let a = amm::initialization::decode(ix)?;
+    let program = a.token_program.to_bytes();
     Some(Candidate {
         protocol: Protocol::MeteoraAmm,
-        address: pool.to_bytes(),
+        address: a.pool.to_bytes(),
         program_id: amm::PROGRAM_ID,
         tokens: vec![
-            token(mint_a.to_bytes(), vault_a.map(|vault| vault.to_bytes()), program.to_bytes()),
-            token(mint_b.to_bytes(), vault_b.map(|vault| vault.to_bytes()), program.to_bytes()),
+            token(a.token_a_mint.to_bytes(), a.a_token_vault.map(|vault| vault.to_bytes()), program),
+            token(a.token_b_mint.to_bytes(), a.b_token_vault.map(|vault| vault.to_bytes()), program),
         ],
     })
 }

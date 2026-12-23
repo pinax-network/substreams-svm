@@ -6,6 +6,7 @@ mod decode;
 mod initialization;
 mod orca_history;
 mod pump_curve;
+mod raydium_amm_v4;
 
 pub use common::invocation::InstructionPosition;
 pub use decode::decode_pool_creation;
@@ -230,9 +231,9 @@ pub fn project_with_limits(block: &Block, limits: Limits) -> Result<Projection, 
         } else {
             initialization::TokenAccounts::default()
         };
-        // Other venues expose complete identity in their typed initialization
-        // accounts. Admission requires that initialization and every ancestor
-        // committed; no creation event or token decimals are invented.
+        // Historical Whirlpool and AMM v4 need transaction context. Once an
+        // instruction selects one of those paths, incomplete evidence must
+        // never fall through to a context-free initializer.
         for (position, ix) in &instructions {
             if !trace
                 .evidence
@@ -243,6 +244,8 @@ pub fn project_with_limits(block: &Block, limits: Limits) -> Result<Projection, 
             }
             let candidate = if ix.program_id().0.as_slice() == whirlpool::PROGRAM_ID {
                 orca_history::creation(block.slot, tx, &trace, &instructions, *position)
+            } else if raydium_amm_v4::is_historical(ix) {
+                raydium_amm_v4::creation(block.slot, tx, &trace, &instructions, *position)
             } else {
                 initialization::from_view_with_tokens(ix, &token_accounts)
             };
