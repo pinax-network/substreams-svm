@@ -26,6 +26,18 @@ There is no `substreams` runtime dependency. Results are plain native structs,
 without store, RPC, or output protobuf types. Block protobuf decoding and its
 memory budget remain the caller's responsibility.
 
+`Creation.initiator` is the optional account in a signed, top-level creation
+role. The projector checks the corresponding message key and a nonempty
+signature after admitting the initializer. It uses Pump.fun's creation user,
+Pump AMM's pool creator, Raydium CLMM and CPMM creators, modern AMM v4's
+user wallet, Launchpad and Meteora DAMM v2 creators, and Byreal and
+PancakeSwap pool creators. This describes the initiating account. Asset
+ownership, fee recipients and economic beneficiaries require separate evidence.
+A fee payer or funder alone, a CPI, an unsigned role or an unsupported role
+leaves this field absent. Signatures rely on finalized source validation.
+Native Rust callers constructing a `Creation` must now supply `initiator`.
+The Substreams store protobuf and its entries remain unchanged.
+
 ## Admission and coverage
 
 The [coverage checklist](../docs/pool-decoder-coverage.md) lists every advertised
