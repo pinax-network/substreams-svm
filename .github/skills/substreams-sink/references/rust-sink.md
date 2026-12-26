@@ -546,8 +546,8 @@ fn process_block(data: &BlockScopedData) -> Result<(), Error> {
 
 ```bash
 # Basic usage
-SUBSTREAMS_API_TOKEN="your-token" cargo run -- \
-    mainnet.eth.streamingfast.io:443 \
+SUBSTREAMS_API_TOKEN="your-jwt" cargo run -- \
+    eth.substreams.pinax.network:443 \
     https://spkg.io/streamingfast/substreams-eth-block-meta-v0.4.3.spkg \
     db_out
 

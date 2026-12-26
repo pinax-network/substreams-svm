@@ -28,8 +28,8 @@ All Substreams endpoints require authentication:
 
 ```bash
 export SUBSTREAMS_API_KEY="your-api-key"
-# Or
-substreams auth
+# Or a JWT
+export SUBSTREAMS_API_TOKEN="your-jwt"
 ```
 
-Get your API key from [thegraph.market](https://thegraph.market) or [pinax.network](https://pinax.network).
+Create an API key, or a JWT, at [app.pinax.network/keys](https://app.pinax.network/keys). Existing API keys and JWTs from The Graph Market still work.
